@@ -153,7 +153,7 @@ input[type=range]{accent-color:var(--orange);padding:0;border:none;background:tr
 <body>
 <header>
   <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-    <h1>Freya <span>KTV</span> <small style="color:var(--muted);font-size:.95rem">v1.38</small></h1>
+    <h1>Freya <span>KTV</span> <small style="color:var(--muted);font-size:.95rem">v1.39</small></h1>
     <button class="btn" id="checkUpdateBtn" type="button">Check for updates</button>
     <span id="updateStatus" role="status" style="color:var(--muted)"></span>
     <span id="updateAction"></span>
@@ -701,6 +701,25 @@ function recordHistory(history, videoId, title, iso){
   };
   return h;
 }
+function mergeHistory(a, b){
+  const out = {};
+  for(const src of [a, b]){
+    if(!src || typeof src !== "object") continue;
+    for(const [id, e] of Object.entries(src)){
+      if(!/^[A-Za-z0-9_-]{11}$/.test(id) || !e || typeof e !== "object") continue;
+      const prev = out[id];
+      const lastPlayed = String(e.lastPlayed || "");
+      const newer = !prev || lastPlayed >= String(prev.lastPlayed || "");
+      out[id] = {
+        url: "https://www.youtube.com/watch?v=" + id,
+        title: (newer ? e.title : prev.title) || (prev && prev.title) || e.title || "",
+        playCount: Math.max((prev && prev.playCount) || 0, e.playCount || 0),
+        lastPlayed: newer ? lastPlayed : prev.lastPlayed
+      };
+    }
+  }
+  return out;
+}
 function historyList(history){
   return Object.entries(history || {})
     .map(([videoId, e]) => ({ videoId, url:e.url, title:e.title,
@@ -732,9 +751,49 @@ let ytResults = [];
 try { queue = JSON.parse(localStorage.getItem("ktv-queue") || "[]"); } catch(e){ queue = []; }
 let playHistory = {};
 try { playHistory = JSON.parse(localStorage.getItem("ktv-history") || "{}"); } catch(e){ playHistory = {}; }
+let watchHistoryTimer = null, watchHistoryWarned = false;
 function savePlayHistory(){
   try { localStorage.setItem("ktv-history", JSON.stringify(playHistory)); } catch(e){}
-  try { bridge()?.saveHistory?.(JSON.stringify(playHistory, null, 2)); } catch(e){}
+  const json = JSON.stringify(playHistory, null, 2);
+  try { bridge()?.saveHistory?.(json); } catch(e){}
+  clearTimeout(watchHistoryTimer);
+  watchHistoryTimer = setTimeout(() => {
+    try {
+      const r = bridge()?.writeWatchHistory?.(json);
+      if(r && r !== "ok" && r !== "no-folder" && !watchHistoryWarned){
+        watchHistoryWarned = true;
+        setStatus("Could not write history.json to the watched folder. Pick the folder again to allow writing; history is still saved in the app.");
+      }
+    } catch(e){}
+  }, 800);
+}
+function applyHistoryToSongs(){
+  let changed = false;
+  for(const song of songs){
+    if(!isYt(song)) continue;
+    const e = playHistory[song.youtubeId];
+    if(!e) continue;
+    const t = Date.parse(e.lastPlayed || "") || 0;
+    if((e.playCount || 0) > (song.playCount || 0)){ song.playCount = e.playCount; changed = true; }
+    if(t > (song.lastPlayed || 0)){ song.lastPlayed = t; changed = true; }
+    if(changed) idbPut(song).catch(()=>{});
+  }
+  return changed;
+}
+function loadWatchHistory(){
+  try {
+    const raw = bridge()?.readWatchHistory?.();
+    if(!raw) return;
+    const folderHistory = JSON.parse(raw);
+    const before = JSON.stringify(playHistory);
+    playHistory = mergeHistory(playHistory, folderHistory);
+    if(JSON.stringify(playHistory) !== before){
+      try { localStorage.setItem("ktv-history", JSON.stringify(playHistory)); } catch(e){}
+      applyHistoryToSongs();
+      renderAll();
+    }
+    savePlayHistory(); // write merged history back to folder + app copy
+  } catch(e){}
 }
 
 const ICONS = {
@@ -1006,6 +1065,7 @@ window.__ktvScanWatch = async () => {
       songs = songs.filter(x => x.id !== drop.id);
       await idbDelete(drop.id).catch(()=>{});
     }
+    loadWatchHistory();
     const files = JSON.parse(bridge()?.scanWatchFolder?.() || "[]");
     let added = 0;
     for(const f of files){
@@ -1026,6 +1086,7 @@ window.__ktvScanWatch = async () => {
       };
       await idbPut(song); songs.push(song); added++;
     }
+    applyHistoryToSongs();
     if(added){ setStatus(added + " new song(s) from watched folder."); }
     renderAll(); syncCatalogue();
   } catch(e){} finally { watchScanBusy = false; }
@@ -2459,7 +2520,7 @@ window.addEventListener("message", e => {
 
 
 /* ---------- App updates (public GitHub repo, no token) ---------- */
-const APP_VERSION = "1.38", APP_VERSION_CODE = 39;
+const APP_VERSION = "1.39", APP_VERSION_CODE = 40;
 const UPDATE_REPO = "UK-BreadEnjoyer/freya-ktv";
 function cmpVer(a,b){ const pa=String(a).replace(/^v/,"").split(".").map(Number), pb=String(b).replace(/^v/,"").split(".").map(Number);
   for(let i=0;i<Math.max(pa.length,pb.length);i++){ const d=(pa[i]||0)-(pb[i]||0); if(d) return d; } return 0; }
