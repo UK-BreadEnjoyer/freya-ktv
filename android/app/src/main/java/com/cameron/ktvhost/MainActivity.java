@@ -109,6 +109,7 @@ public class MainActivity extends Activity {
     private static final String EMBED_HOST = "com.cameron.ktvhost";
 
     private WebView webView;
+    private StemSeparator stemSeparator;
     private ValueCallback<Uri[]> filePathCallback;
 
     private final String roomCode =
@@ -129,6 +130,19 @@ public class MainActivity extends Activity {
 
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
+        stemSeparator = new StemSeparator(this, (kind, songId, percent, state) -> {
+            String json = "{\"kind\":\"" + kind + "\",\"songId\":\""
+                    + songId.replace("\\", "").replace("\"", "")
+                    + "\",\"percent\":" + percent + ",\"state\":\""
+                    + state.replace("\\", "").replace("\"", "") + "\"}";
+            runOnUiThread(() -> {
+                if (webView != null) {
+                    webView.evaluateJavascript(
+                            "window.__ktvStemProgress && window.__ktvStemProgress("
+                                    + json + ")", null);
+                }
+            });
+        });
         webView = new WebView(this);
         webView.setBackgroundColor(Color.BLACK);
         setContentView(webView);
@@ -191,6 +205,26 @@ public class MainActivity extends Activity {
                                     type != null ? type
                                             : "application/octet-stream",
                                     null, 200, "OK", headers, in);
+                        }
+                    } catch (Exception ignored) { }
+                }
+                if ("https".equals(url.getScheme())
+                        && EMBED_HOST.equals(url.getHost())
+                        && url.getPath() != null
+                        && url.getPath().startsWith("/stem/")) {
+                    try {
+                        String name = new File(Uri.decode(
+                                url.getPath().substring("/stem/".length())))
+                                .getName();
+                        File f = new File(new File(getFilesDir(), "stems"),
+                                name);
+                        if (f.exists()) {
+                            Map<String, String> headers = new HashMap<>();
+                            headers.put("Access-Control-Allow-Origin", "*");
+                            headers.put("Cache-Control", "no-store");
+                            return new WebResourceResponse(
+                                    "audio/wav", null, 200, "OK",
+                                    headers, new FileInputStream(f));
                         }
                     } catch (Exception ignored) { }
                 }
@@ -646,6 +680,43 @@ public class MainActivity extends Activity {
          * default browser with a toast if Brave is not installed.
          * Only http/https URLs are accepted.
          */
+        @JavascriptInterface
+        public String stemModelStatus() {
+            return stemSeparator.modelStatus();
+        }
+
+        @JavascriptInterface
+        public void stemDownloadModel() {
+            stemSeparator.downloadModel();
+        }
+
+        @JavascriptInterface
+        public String stemStatus(String songId) {
+            return stemSeparator.stemStatus(songId);
+        }
+
+        @JavascriptInterface
+        public void stemUploadBegin(String songId) {
+            try { stemSeparator.uploadBegin(songId); }
+            catch (Exception ignored) { }
+        }
+
+        @JavascriptInterface
+        public void stemUploadChunk(String base64) {
+            try { stemSeparator.uploadChunk(base64); }
+            catch (Exception ignored) { }
+        }
+
+        @JavascriptInterface
+        public void stemSeparateUploaded(String songId) {
+            stemSeparator.separateUploaded(songId);
+        }
+
+        @JavascriptInterface
+        public void stemSeparateDoc(String songId, String docUri) {
+            stemSeparator.separateDoc(songId, docUri);
+        }
+
         @JavascriptInterface
         public void openInBrave(String url) {
             MainActivity.this.openInBrave(url);
