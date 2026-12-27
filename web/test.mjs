@@ -21,14 +21,14 @@ vm.runInNewContext(
   pure + "\n;Object.assign(this.__api, {parseLRC, parseFilename, detectLanguage," +
   "pickConfidentLyrics, spreadPlainLyrics, lyricsToLines, romanizeLine, romanizeKorean, fmtTime," +
   "isValidVideoId, parseYouTubeId, cleanYouTubeTitle, parseYouTubeTitle, isPlaceholderYtTitle, parseOEmbed, ytEmbedFallbackUrl," +
-  "normalizeYtResults, lyricsIndexAt, stemDialGains, stemButtonLabel, applyMetaEdit, lyricsSearchCombos, recordHistory, historyList});",
+  "normalizeYtResults, lyricsIndexAt, stemDialGains, stemButtonLabel, applyMetaEdit, lyricsSearchCombos, recordHistory, historyList, mergeHistory});",
   { __api: api, URL }
 );
 const { parseLRC, parseFilename, detectLanguage, pickConfidentLyrics,
         spreadPlainLyrics, romanizeLine, romanizeKorean, isValidVideoId,
         parseYouTubeId, cleanYouTubeTitle, parseYouTubeTitle, isPlaceholderYtTitle,
         parseOEmbed, ytEmbedFallbackUrl, normalizeYtResults, lyricsIndexAt,
-        stemDialGains, stemButtonLabel, applyMetaEdit, lyricsSearchCombos, recordHistory, historyList } = api;
+        stemDialGains, stemButtonLabel, applyMetaEdit, lyricsSearchCombos, recordHistory, historyList, mergeHistory } = api;
 let n = 0;
 const eq = (a, b, msg) => { assert.deepStrictEqual(JSON.parse(JSON.stringify(a)), b, msg); n++; };
 
@@ -183,7 +183,7 @@ assert.ok(html.includes("https://api.piped.private.coffee"),
           "proven search instance present"); n++;
 assert.ok(html.includes('"https://com.cameron.ktvhost"'),
           "embed loads from app-ID origin"); n++;
-assert.ok(html.includes('APP_VERSION = "1.38"'), "version label current"); n++;
+assert.ok(html.includes('APP_VERSION = "1.39"'), "version label current"); n++;
 const embedPage = readFileSync(join(here, "yt-embed.html"), "utf8");
 assert.ok(embedPage.includes('APP_ORIGIN'), "embed sets origin identity"); n++;
 assert.ok(!/attempt === 2[\\s\\S]{0,80}plainFallback/.test(embedPage),
@@ -285,3 +285,19 @@ hist = recordHistory(hist, "dQw4w9WgXcQ", "Other", "2026-12-27T22:40:00.000Z");
 eq(historyList(hist).map(e => e.videoId), ["erjIy7CjLI0", "dQw4w9WgXcQ"]);
 eq(Object.keys(recordHistory(hist, "short", "x", "2026-12-27T23:00:00.000Z")).length, 2);
 console.log("history: " + n + " assertions so far");
+
+// Watched-folder history merge: max count, latest title/time, bad entries dropped
+const merged = mergeHistory(
+  { erjIy7CjLI0: { url:"x", title:"Old title", playCount:5, lastPlayed:"2026-12-27T20:00:00.000Z" },
+    short: { title:"bad", playCount:9, lastPlayed:"2026-12-27T21:00:00.000Z" } },
+  { erjIy7CjLI0: { url:"x", title:"New title", playCount:2, lastPlayed:"2026-12-27T22:00:00.000Z" },
+    dQw4w9WgXcQ: { title:"Other", playCount:1, lastPlayed:"2026-12-27T21:00:00.000Z" } });
+eq(merged.erjIy7CjLI0, { url:"https://www.youtube.com/watch?v=erjIy7CjLI0",
+  title:"New title", playCount:5, lastPlayed:"2026-12-27T22:00:00.000Z" });
+eq(Object.keys(merged).sort(), ["dQw4w9WgXcQ", "erjIy7CjLI0"]);
+eq(mergeHistory(null, merged), JSON.parse(JSON.stringify(merged)));
+eq(mergeHistory(merged, null), JSON.parse(JSON.stringify(merged)));
+eq(mergeHistory(null, null), {});
+assert.ok(html.includes("writeWatchHistory") && html.includes("readWatchHistory")
+  && html.includes("loadWatchHistory()"), "watched-folder history wired"); n++;
+console.log("history merge: " + n + " assertions total");
