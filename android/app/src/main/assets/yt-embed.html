@@ -52,7 +52,7 @@ function plainFallback() {
   var host = attempt >= 2 ? "www.youtube.com" : "www.youtube-nocookie.com";
   document.getElementById("player").innerHTML =
     '<iframe src="https://' + host + "/embed/" + videoId +
-    '?autoplay=1&rel=0&playsinline=1&origin=' + encodeURIComponent(APP_ORIGIN) +
+    '?autoplay=1&controls=0&disablekb=1&fs=0&rel=0&iv_load_policy=3&playsinline=1&origin=' + encodeURIComponent(APP_ORIGIN) +
     '&widget_referrer=' + encodeURIComponent(APP_ORIGIN + "/") +
     '" referrerpolicy="strict-origin-when-cross-origin" ' +
     'allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; ' +
@@ -80,7 +80,7 @@ function createPlayer(host) {
     videoId: videoId,
     host: host,
     playerVars: {
-      autoplay: 1, controls: 1, rel: 0, playsinline: 1,
+      autoplay: 1, controls: 0, disablekb: 1, fs: 0, rel: 0, iv_load_policy: 3, playsinline: 1,
       enablejsapi: 1, origin: APP_ORIGIN,
       widget_referrer: APP_ORIGIN + "/"
     },

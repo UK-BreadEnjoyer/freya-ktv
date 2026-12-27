@@ -1,6 +1,17 @@
 package com.cameron.ktvhost;
 
 import android.app.Activity;
+import android.content.SharedPreferences;
+import android.provider.DocumentsContract;
+import android.content.IntentFilter;
+import android.content.Context;
+import android.content.BroadcastReceiver;
+import android.app.DownloadManager;
+import java.io.FileOutputStream;
+import java.io.FileInputStream;
+import java.io.File;
+import android.provider.OpenableColumns;
+import android.database.Cursor;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.graphics.Color;
@@ -25,12 +36,10 @@ import android.widget.Toast;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.Inet4Address;
@@ -94,6 +103,7 @@ public class MainActivity extends Activity {
 
     private static final int PORT = 8765;
     private static final int FILE_CHOOSER_REQUEST = 1001;
+    private static final int WATCH_FOLDER_REQUEST = 1002;
     // YouTube embed identity: https:// + Android application ID, per
     // YouTube's Required Minimum Functionality (Referer identification).
     private static final String EMBED_HOST = "com.cameron.ktvhost";
@@ -104,6 +114,7 @@ public class MainActivity extends Activity {
     private final String roomCode =
             String.format(Locale.US, "%04d", new SecureRandom().nextInt(10000));
     private volatile String catalogueJson = "[]";
+    private final List<String> pendingImports = new CopyOnWriteArrayList<>();
     private final List<JSONObject> pendingRequests = new CopyOnWriteArrayList<>();
 
     private ServerSocket serverSocket;
@@ -147,15 +158,60 @@ public class MainActivity extends Activity {
                 Uri url = request.getUrl();
                 if ("https".equals(url.getScheme())
                         && EMBED_HOST.equals(url.getHost())
-                        && "/yt-embed.html".equals(url.getPath())) {
+                        && ("/yt-embed.html".equals(url.getPath())
+                            || "/roman.json".equals(url.getPath()))) {
+                    boolean isRoman = "/roman.json".equals(url.getPath());
                     Map<String, String> headers = new HashMap<>();
                     headers.put("Cache-Control", "no-store");
                     headers.put("Referrer-Policy",
                             "strict-origin-when-cross-origin");
+                    headers.put("Access-Control-Allow-Origin", "*");
                     return new WebResourceResponse(
-                            "text/html", "utf-8", 200, "OK", headers,
-                            new ByteArrayInputStream(readAsset("yt-embed.html")
+                            isRoman ? "application/json" : "text/html",
+                            "utf-8", 200, "OK", headers,
+                            new ByteArrayInputStream(readAsset(
+                                    isRoman ? "roman.json" : "yt-embed.html")
                                     .getBytes(StandardCharsets.UTF_8)));
+                }
+                if ("https".equals(url.getScheme())
+                        && EMBED_HOST.equals(url.getHost())
+                        && url.getPath() != null
+                        && url.getPath().startsWith("/doc/")) {
+                    try {
+                        Uri doc = Uri.parse(Uri.decode(
+                                url.getPath().substring("/doc/".length())));
+                        InputStream in =
+                                getContentResolver().openInputStream(doc);
+                        if (in != null) {
+                            Map<String, String> headers = new HashMap<>();
+                            headers.put("Access-Control-Allow-Origin", "*");
+                            headers.put("Cache-Control", "no-store");
+                            String type = getContentResolver().getType(doc);
+                            return new WebResourceResponse(
+                                    type != null ? type
+                                            : "application/octet-stream",
+                                    null, 200, "OK", headers, in);
+                        }
+                    } catch (Exception ignored) { }
+                }
+                if ("https".equals(url.getScheme())
+                        && EMBED_HOST.equals(url.getHost())
+                        && url.getPath() != null
+                        && url.getPath().startsWith("/imported/")) {
+                    try {
+                        String name = Uri.decode(
+                                url.getPath().substring("/imported/".length()));
+                        File f = new File(new File(getCacheDir(), "imports"),
+                                new File(name).getName());
+                        if (f.exists()) {
+                            Map<String, String> headers = new HashMap<>();
+                            headers.put("Access-Control-Allow-Origin", "*");
+                            headers.put("Cache-Control", "no-store");
+                            return new WebResourceResponse(
+                                    "application/octet-stream", null, 200, "OK",
+                                    headers, new FileInputStream(f));
+                        }
+                    } catch (Exception ignored) { }
                 }
                 return super.shouldInterceptRequest(view, request);
             }
@@ -230,6 +286,7 @@ public class MainActivity extends Activity {
         });
 
         webView.addJavascriptInterface(new Bridge(), "KtvHost");
+        handleImportIntent(getIntent());
         webView.loadUrl("file:///android_asset/index.html");
 
         setFullscreen(true);
@@ -239,6 +296,21 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == WATCH_FOLDER_REQUEST) {
+            if (resultCode == RESULT_OK && data != null
+                    && data.getData() != null) {
+                Uri tree = data.getData();
+                try {
+                    getContentResolver().takePersistableUriPermission(tree,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                } catch (Exception ignored) { }
+                getSharedPreferences("ktv", MODE_PRIVATE).edit()
+                        .putString("watchTree", tree.toString()).apply();
+                if (webView != null) webView.evaluateJavascript(
+                    "window.__ktvScanWatch && window.__ktvScanWatch()", null);
+            }
+            return;
+        }
         if (requestCode != FILE_CHOOSER_REQUEST || filePathCallback == null) {
             return;
         }
@@ -259,12 +331,113 @@ public class MainActivity extends Activity {
     }
 
     @Override
-    public void onBackPressed() {
-        if (webView != null && webView.canGoBack()) {
-            webView.goBack();
-        } else {
-            super.onBackPressed();
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleImportIntent(intent);
+        if (webView != null) {
+            webView.evaluateJavascript(
+                "window.__ktvCheckImports && window.__ktvCheckImports()", null);
         }
+    }
+
+    /** Copy shared/opened audio/video into cache for the page to import. */
+    private void handleImportIntent(Intent intent) {
+        if (intent == null) return;
+        String action = intent.getAction();
+        if (!Intent.ACTION_VIEW.equals(action)
+                && !Intent.ACTION_SEND.equals(action)
+                && !Intent.ACTION_SEND_MULTIPLE.equals(action)) return;
+        List<Uri> uris = new ArrayList<>();
+        if (intent.getData() != null) uris.add(intent.getData());
+        Object stream = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+        if (stream instanceof Uri) uris.add((Uri) stream);
+        ArrayList<Uri> multi =
+                intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+        if (multi != null) uris.addAll(multi);
+        if (intent.getClipData() != null) {
+            for (int i = 0; i < intent.getClipData().getItemCount(); i++) {
+                Uri u = intent.getClipData().getItemAt(i).getUri();
+                if (u != null) uris.add(u);
+            }
+        }
+        new Thread(() -> {
+            for (Uri uri : uris) {
+                try {
+                    String name = "song.mp3";
+                    try (Cursor c = getContentResolver().query(uri,
+                            null, null, null, null)) {
+                        if (c != null && c.moveToFirst()) {
+                            int idx = c.getColumnIndex(
+                                    OpenableColumns.DISPLAY_NAME);
+                            if (idx >= 0 && c.getString(idx) != null) {
+                                name = new File(c.getString(idx)).getName();
+                            }
+                        }
+                    }
+                    File dir = new File(getCacheDir(), "imports");
+                    if (!dir.exists()) dir.mkdirs();
+                    File out = new File(dir, name);
+                    try (InputStream in =
+                                 getContentResolver().openInputStream(uri);
+                         OutputStream os = new FileOutputStream(out)) {
+                        if (in == null) continue;
+                        byte[] buf = new byte[65536];
+                        int n;
+                        while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+                    }
+                    pendingImports.add(name);
+                    runOnUiThread(() -> {
+                        if (webView != null) webView.evaluateJavascript(
+                            "window.__ktvCheckImports && "
+                            + "window.__ktvCheckImports()", null);
+                    });
+                } catch (Exception ignored) { }
+            }
+        }).start();
+    }
+
+    private void scanDocs(Uri treeUri, String docId, JSONArray out,
+                          int depth) {
+        if (depth > 4 || out.length() > 2000) return;
+        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(
+                treeUri, docId);
+        try (Cursor c = getContentResolver().query(children,
+                new String[]{DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                        DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                        DocumentsContract.Document.COLUMN_MIME_TYPE},
+                null, null, null)) {
+            if (c == null) return;
+            while (c.moveToNext()) {
+                String id = c.getString(0);
+                String name = c.getString(1);
+                String mime = c.getString(2);
+                if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
+                    scanDocs(treeUri, id, out, depth + 1);
+                } else if (mime != null && (mime.startsWith("audio/")
+                        || mime.startsWith("video/"))) {
+                    JSONObject o = new JSONObject();
+                    o.put("name", name);
+                    o.put("uri", DocumentsContract
+                            .buildDocumentUriUsingTree(treeUri, id)
+                            .toString());
+                    out.put(o);
+                }
+            }
+        } catch (Exception ignored) { }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (webView == null) { super.onBackPressed(); return; }
+        // Let the page close panels/player first; only exit if it says no.
+        webView.evaluateJavascript(
+            "window.__ktvBack ? String(window.__ktvBack()) : 'false'",
+            value -> {
+                if (!"\"true\"".equals(value)) {
+                    runOnUiThread(MainActivity.super::onBackPressed);
+                }
+            });
     }
 
     @Override
@@ -323,6 +496,120 @@ public class MainActivity extends Activity {
             } catch (Exception e) {
                 return "{}";
             }
+        }
+
+        /** Copy a watched-folder file to cache so the player can play it
+         *  reliably (range requests etc.), then notify the page. */
+        @JavascriptInterface
+        public void prepareDoc(String docUri, String fileName) {
+            new Thread(() -> {
+                String result = "";
+                try {
+                    File dir = new File(getCacheDir(), "imports");
+                    if (!dir.exists()) dir.mkdirs();
+                    File out = new File(dir, new File(fileName).getName());
+                    try (InputStream in = getContentResolver()
+                                 .openInputStream(Uri.parse(docUri));
+                         OutputStream os = new FileOutputStream(out)) {
+                        if (in != null) {
+                            byte[] buf = new byte[65536];
+                            int n;
+                            while ((n = in.read(buf)) > 0) {
+                                os.write(buf, 0, n);
+                            }
+                            result = out.getName();
+                        }
+                    }
+                } catch (Exception ignored) { }
+                final String name = result;
+                runOnUiThread(() -> {
+                    if (webView != null) webView.evaluateJavascript(
+                        "window.__ktvDocReady && window.__ktvDocReady("
+                        + JSONObject.quote(name) + ")", null);
+                });
+            }).start();
+        }
+
+        /** Pick a device folder to watch for songs (no copying). */
+        @JavascriptInterface
+        public void pickWatchFolder() {
+            runOnUiThread(() -> {
+                Intent intent = new Intent(
+                        Intent.ACTION_OPEN_DOCUMENT_TREE);
+                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                startActivityForResult(intent, WATCH_FOLDER_REQUEST);
+            });
+        }
+
+        /** JSON [{name,uri}] of media files in the watched folder. */
+        @JavascriptInterface
+        public String scanWatchFolder() {
+            JSONArray array = new JSONArray();
+            String tree = getSharedPreferences("ktv", MODE_PRIVATE)
+                    .getString("watchTree", null);
+            if (tree == null) return array.toString();
+            try {
+                Uri treeUri = Uri.parse(tree);
+                String rootId = DocumentsContract.getTreeDocumentId(treeUri);
+                scanDocs(treeUri, rootId, array, 0);
+            } catch (Exception ignored) { }
+            return array.toString();
+        }
+
+        /** Download an update APK in-app and open the installer. */
+        @JavascriptInterface
+        public void downloadUpdate(String url, String fileName) {
+            runOnUiThread(() -> {
+                try {
+                    File dir = new File(getExternalFilesDir(null), "updates");
+                    if (!dir.exists()) dir.mkdirs();
+                    File out = new File(dir,
+                            new File(fileName).getName());
+                    if (out.exists()) out.delete();
+                    DownloadManager dm = (DownloadManager)
+                            getSystemService(Context.DOWNLOAD_SERVICE);
+                    DownloadManager.Request req =
+                            new DownloadManager.Request(Uri.parse(url));
+                    req.setTitle("Freya KTV update");
+                    req.setNotificationVisibility(
+                            DownloadManager.Request
+                                    .VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+                    req.setDestinationUri(Uri.fromFile(out));
+                    long id = dm.enqueue(req);
+                    BroadcastReceiver receiver = new BroadcastReceiver() {
+                        @Override
+                        public void onReceive(Context ctx, Intent intent) {
+                            long done = intent.getLongExtra(
+                                    DownloadManager.EXTRA_DOWNLOAD_ID, -1);
+                            if (done != id) return;
+                            try { unregisterReceiver(this); }
+                            catch (Exception ignored) { }
+                            Uri apk = Uri.parse(
+                                    "content://com.cameron.ktvhost.fileprovider"
+                                    + "/updates/" + Uri.encode(out.getName()));
+                            Intent install = new Intent(Intent.ACTION_VIEW);
+                            install.setDataAndType(apk,
+                                    "application/vnd.android.package-archive");
+                            install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                    | Intent.FLAG_ACTIVITY_NEW_TASK);
+                            startActivity(install);
+                        }
+                    };
+                    registerReceiver(receiver, new IntentFilter(
+                            DownloadManager.ACTION_DOWNLOAD_COMPLETE),
+                            Context.RECEIVER_EXPORTED);
+                } catch (Exception ignored) { }
+            });
+        }
+
+        /** JSON array of imported file names waiting; clears the list. */
+        @JavascriptInterface
+        public String getPendingImports() {
+            JSONArray array = new JSONArray();
+            for (String name : pendingImports) array.put(name);
+            pendingImports.clear();
+            return array.toString();
         }
 
         /** JSON array of queued guest requests; clears the pending list. */
@@ -471,13 +758,15 @@ public class MainActivity extends Activity {
         try {
             client.setSoTimeout(10000);
             InputStream in = client.getInputStream();
-            BufferedReader reader = new BufferedReader(
-                    new InputStreamReader(in, StandardCharsets.UTF_8));
-
-            String requestLine = reader.readLine();
-            if (requestLine == null) {
+            // Read raw bytes: Content-Length counts UTF-8 bytes, not chars.
+            // Reading chars hung on Chinese titles (bytes > chars), so guest
+            // adds timed out with "Cannot reach the host".
+            String headerBlock = readHeaderBlock(in);
+            if (headerBlock == null) {
                 return;
             }
+            String[] headerLines = headerBlock.split("\r\n");
+            String requestLine = headerLines.length > 0 ? headerLines[0] : "";
             String[] parts = requestLine.split(" ");
             if (parts.length < 2) {
                 send(client, 400, "application/json", "{\"ok\":false,\"error\":\"bad request\"}");
@@ -493,8 +782,8 @@ public class MainActivity extends Activity {
             }
 
             int contentLength = 0;
-            String header;
-            while ((header = reader.readLine()) != null && !header.isEmpty()) {
+            for (int i = 1; i < headerLines.length; i++) {
+                String header = headerLines[i];
                 int colon = header.indexOf(':');
                 if (colon > 0 && header.substring(0, colon).trim()
                         .equalsIgnoreCase("Content-Length")) {
@@ -505,19 +794,23 @@ public class MainActivity extends Activity {
                     }
                 }
             }
-
+            if (contentLength < 0 || contentLength > 65536) {
+                send(client, 413, "application/json",
+                        "{\"ok\":false,\"error\":\"too large\"}");
+                return;
+            }
             String body = "";
             if (contentLength > 0) {
-                char[] buffer = new char[contentLength];
+                byte[] buffer = new byte[contentLength];
                 int read = 0;
                 while (read < contentLength) {
-                    int n = reader.read(buffer, read, contentLength - read);
+                    int n = in.read(buffer, read, contentLength - read);
                     if (n < 0) {
                         break;
                     }
                     read += n;
                 }
-                body = new String(buffer, 0, read);
+                body = new String(buffer, 0, read, StandardCharsets.UTF_8);
             }
 
             if ("OPTIONS".equals(method)) {
@@ -544,6 +837,32 @@ public class MainActivity extends Activity {
             } catch (IOException ignored) {
             }
         }
+    }
+
+    /** Read HTTP headers up to the blank line; null on EOF/oversize. */
+    private static String readHeaderBlock(InputStream in) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        int matched = 0; // progress matching \r\n\r\n
+        int b;
+        while ((b = in.read()) >= 0) {
+            out.write(b);
+            if (out.size() > 16384) {
+                return null;
+            }
+            if ((matched == 0 || matched == 2) && b == '\r') {
+                matched++;
+            } else if ((matched == 1 || matched == 3) && b == '\n') {
+                matched++;
+                if (matched == 4) {
+                    byte[] bytes = out.toByteArray();
+                    return new String(bytes, 0, bytes.length - 4,
+                            StandardCharsets.UTF_8);
+                }
+            } else {
+                matched = b == '\r' ? 1 : 0;
+            }
+        }
+        return null;
     }
 
     private void handleQueue(Socket client, String body) throws IOException {
@@ -783,7 +1102,7 @@ public class MainActivity extends Activity {
             conn = (HttpURLConnection) new URL(url).openConnection();
             conn.setConnectTimeout(6000);
             conn.setReadTimeout(8000);
-            conn.setRequestProperty("User-Agent", "FreyaKTV/1.6");
+            conn.setRequestProperty("User-Agent", "FreyaKTV/1.31");
             conn.setRequestProperty("Accept", "application/json");
             if (conn.getResponseCode() != 200) {
                 return null;
@@ -835,6 +1154,7 @@ public class MainActivity extends Activity {
             case 400: reason = "Bad Request"; break;
             case 403: reason = "Forbidden"; break;
             case 404: reason = "Not Found"; break;
+            case 413: reason = "Payload Too Large"; break;
             case 502: reason = "Bad Gateway"; break;
             default: reason = "Error"; break;
         }

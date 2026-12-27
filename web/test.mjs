@@ -32,10 +32,13 @@ let n = 0;
 const eq = (a, b, msg) => { assert.deepStrictEqual(JSON.parse(JSON.stringify(a)), b, msg); n++; };
 
 // Filename parsing
-eq(parseFilename("Jay Chou - 青花瓷.mp3"), { artist: "Jay Chou", title: "青花瓷" });
-eq(parseFilename("01 - Adele - Hello.flac"), { artist: "Adele", title: "Hello" });
+eq(parseFilename("Jay Chou - 青花瓷.mp3").title, "青花瓷");
+eq(parseFilename("01 - Adele - Hello.flac").artist, "Adele");
 eq(parseFilename("NoArtistTitle.mp4"), { artist: "", title: "NoArtistTitle" });
-eq(parseFilename("A - B - C.mkv"), { artist: "A", title: "B - C" });
+// Artist/title/English name in any order:
+eq(parseFilename("肆無忌憚 - 薛之謙 - Joker Xue.mp3").altTitle, "肆無忌憚");
+eq(parseFilename("薛之謙 Joker Xue - 肆無忌憚.mp3").artist, "薛之謙 Joker Xue");
+eq(parseFilename("薛之謙《肆無忌憚》.mp3"), { artist: "薛之謙", title: "肆無忌憚" });
 
 // Language detection
 eq(detectLanguage("青花瓷"), "Mandarin");
@@ -179,11 +182,58 @@ assert.ok(html.includes("https://api.piped.private.coffee"),
           "proven search instance present"); n++;
 assert.ok(html.includes('"https://com.cameron.ktvhost"'),
           "embed loads from app-ID origin"); n++;
-assert.ok(html.includes('APP_VERSION = "1.6"'), "version label current"); n++;
+assert.ok(html.includes('APP_VERSION = "1.31"'), "version label current"); n++;
 const embedPage = readFileSync(join(here, "yt-embed.html"), "utf8");
 assert.ok(embedPage.includes('APP_ORIGIN'), "embed sets origin identity"); n++;
 assert.ok(!/attempt === 2[\\s\\S]{0,80}plainFallback/.test(embedPage),
           "no plain-iframe guess after API error"); n++;
+
+// Cameron bugs 27 Dec (1.7): pinyin missing, guest add hung, controls stuck.
+assert.ok(html.includes('id="romanToggleBtn" type="button" aria-label="Toggle pinyin"'),
+          "pinyin toggle on bottom bar"); n++;
+assert.ok(html.includes("https://com.cameron.ktvhost/roman.json"),
+          "roman data via intercepted origin"); n++;
+assert.ok(html.includes('"v3|"'), "empty roman cache invalidated"); n++;
+assert.ok(!html.includes("if(ytPlaying) showControls();"),
+          "time updates do not reset auto-hide"); n++;
+const mainJava = readFileSync(join(here,
+  "../android/app/src/main/java/com/cameron/ktvhost/MainActivity.java"), "utf8");
+assert.ok(mainJava.includes("byte[] buffer = new byte[contentLength]"),
+          "guest POST body read as bytes"); n++;
+assert.ok(!mainJava.includes("char[] buffer = new char[contentLength]"),
+          "no char-count body read"); n++;
+
+assert.ok(html.includes("checkForUpdates(true)"), "auto update check on open"); n++;
+assert.ok(html.includes('id="updateBanner"'), "update banner present"); n++;
+
+const realRoman = JSON.parse(readFileSync(join(here, "roman.json"), "utf8"));
+assert.ok(realRoman.pinyin["燈"] === "dēng", "traditional 燈 has pinyin"); n++;
+assert.ok(realRoman.pinyin["無"] && realRoman.pinyin["憚"], "traditional 無/憚 have pinyin"); n++;
+assert.ok(html.includes("#qrBox .qr-url{display:none}"), "QR box shows code only, no URL"); n++;
+
+assert.ok(html.includes("renderLyricLine") && html.includes("<ruby>"),
+          "pinyin as ruby above characters"); n++;
+
+assert.ok(realRoman.zhT2S["燈"] === "灯" && realRoman.zhS2T["灯"] === "燈",
+          "simplified/traditional conversion data"); n++;
+assert.ok(html.includes('id="scriptBtn"'), "script switch button"); n++;
+
+assert.ok(html.includes("maybeAutoIntroOffset") && html.includes("tapSyncBtn"),
+          "intro auto-offset + tap sync"); n++;
+
+assert.ok(html.includes("lyricsSyncPanel"), "tap-line sync panel"); n++;
+
+assert.ok(html.includes("nextBanner") && html.includes("prevLine"),
+          "next-song banner + lyric slide animation"); n++;
+assert.ok(embedPage.includes("iv_load_policy"), "annotations off in embed"); n++;
+
+assert.ok(html.includes("dragOffset"), "drag-to-scrub lyric sync"); n++;
+
+assert.ok(html.includes("offsetModeBtn") && html.includes("__ktvBack"),
+          "offset mode + back handling"); n++;
+
+assert.ok(html.includes("analyseLocalAudio") && html.includes("altTitle"),
+          "local analysis + smart filename"); n++;
 
 // No download/rip machinery anywhere in the host page
 assert.ok(!/yt-dlp|youtube-dl|videoplayback|googlevideo/.test(html),

@@ -78,3 +78,73 @@ No plain-iframe guess after an IFrame API error, so lyrics no longer
 advance while nothing plays. In-app version label fixed (was stuck 1.4).
 APK: ~/workspace/your_files/freya-ktv-1.6.apk (versionCode 7), GitHub
 release v1.6. Phone check needed: search 肆無忌憚, play it.
+
+## 1.7 — Pinyin, QR add, tap-to-hide controls
+Pinyin/Jyutping toggle moved to bottom bar (A icon); roman.json now loads
+via the intercepted app-ID origin (file:// fetch was blocked) and empty
+roman caches from <=1.6 are invalidated. Guest POST body read as UTF-8
+bytes not chars — Chinese titles hung the queue add ("Cannot reach the
+host"). Controls auto-hide while playing and tap anywhere toggles them;
+YouTube time updates no longer reset the hide timer, iframe tap-through.
+APK: ~/workspace/your_files/freya-ktv-1.7.apk (versionCode 8), release
+v1.7. Phone check needed. Source push pending at delivery.
+
+## 1.8 — Automatic update prompt
+Update check was manual-button only, so the app never told Cameron a new
+release existed. Now checks on open, every 10 minutes, and on return to
+the app; banner with Download update / Later (Later remembered per tag).
+Includes all 1.7 fixes. APK versionCode 9, release v1.8.
+
+## 1.9 / 1.10 — Traditional pinyin, QR tidy, ruby pinyin
+Pinyin map merged with FREYA pinyinExtra (4,322 Traditional/less-common
+chars; 燈/還/應該/顧 now covered), unknown CJK omitted from roman line,
+cache v3. QR box/idle screen show only QR + larger code below, no URL.
+1.10: pinyin/Jyutping as ruby above each character like FREYA, current
+and next line, per-character highlight. versionCode 11, release v1.10.
+
+## 1.11 — Simplified / Traditional lyrics switch
+Bottom-bar 原/简/繁 button cycles original -> simplified -> traditional,
+persisted. Conversion tables (OpenCC-derived, from FREYA zhConvert) in
+roman.json zhT2S/zhS2T. versionCode 12, release v1.11.
+
+## 1.12 — Intro auto-offset + tap sync
+Cannot listen to embed audio (sealed; downloading it would be ripping).
+Instead: compare MV duration with official-audio upload duration via
+search; difference = extra intro, lyrics shifted automatically once per
+song (toast shown, fine-tune in settings). Settings also has
+"Singing starts now" tap-sync and "Auto-detect intro" retry.
+versionCode 13, release v1.12.
+
+## 1.13 — Tap-line sync
+Settings -> Tap line to sync: full lyrics list (ruby pinyin, script
+conversion applies), tap line being sung, offset set + saved per song.
+versionCode 14, release v1.13.
+
+## 1.14 — Banner, bigger animated lyrics, end cards
+Scrolling "Next up" banner at top when queue non-empty. Lyrics bigger,
+prev line fades out upward, current/next slide up (0.65s). YouTube
+annotations off (iv_load_policy=3), iframe zoom-cropped 1.22x, and
+auto-advance 2s before end when a next song is queued so end-cards
+don't show. Note: YouTube gives no switch to fully remove end cards;
+cards can still appear in last ~20s of a video with nothing queued.
+versionCode 15, release v1.14.
+
+## 1.15 — Drag / tap lyric sync on player
+Drag vertically on lyrics scrubs offset live (30ms/px, indicator shown,
+saved on release); tap prev/current/next line syncs to it instantly.
+versionCode 16, release v1.15.
+
+## 1.16 / 1.17 — Line highlight, tap-to-skip, offset mode, back
+Line-by-line current line orange. Normal mode: tap line seeks song to
+it, drag scrolls lyrics preview, release seeks. Bottom ±s offset-mode
+toggle: drag scrubs offset, tap line syncs offset. Proper cog icon.
+Android back closes panels/modals/player before exiting (JS __ktvBack).
+versionCode 18, release v1.17.
+
+## 1.19 — Smart import names, local analysis
+Filename parsing: artist/title/English name any order, 《title>>,
+mixed 薛之謙 Joker Xue; LRCLIB lookup tries swapped combos and adopts
+real track/artist names. Word-by-word only for local files (streamed
+= line-by-line). Local analysis: mid-channel vocal bandpass envelope
+finds singing start (sets offset) and onset markers per character.
+Heuristic — phone check needed. versionCode 20, release v1.19.
