@@ -686,7 +686,7 @@ public class MainActivity extends Activity {
 
         /** history.json document URI in the watched folder root, or null.
          *  Creates it when create is true and the grant allows writing. */
-        private Uri watchHistoryUri(boolean create) {
+        private Uri watchHistoryUri(boolean create) throws Exception {
             String tree = getSharedPreferences("ktv", MODE_PRIVATE)
                     .getString("watchTree", null);
             if (tree == null) return null;
