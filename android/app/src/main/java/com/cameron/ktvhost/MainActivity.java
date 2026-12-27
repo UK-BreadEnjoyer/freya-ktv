@@ -336,7 +336,8 @@ public class MainActivity extends Activity {
                 Uri tree = data.getData();
                 try {
                     getContentResolver().takePersistableUriPermission(tree,
-                            Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION
+                            | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
                 } catch (Exception ignored) { }
                 getSharedPreferences("ktv", MODE_PRIVATE).edit()
                         .putString("watchTree", tree.toString()).apply();
@@ -571,6 +572,7 @@ public class MainActivity extends Activity {
                 Intent intent = new Intent(
                         Intent.ACTION_OPEN_DOCUMENT_TREE);
                 intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                         | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
                 startActivityForResult(intent, WATCH_FOLDER_REQUEST);
             });
@@ -680,6 +682,76 @@ public class MainActivity extends Activity {
                     }
                 } catch (Exception ignored) {}
             }).start();
+        }
+
+        /** history.json document URI in the watched folder root, or null.
+         *  Creates it when create is true and the grant allows writing. */
+        private Uri watchHistoryUri(boolean create) {
+            String tree = getSharedPreferences("ktv", MODE_PRIVATE)
+                    .getString("watchTree", null);
+            if (tree == null) return null;
+            Uri treeUri = Uri.parse(tree);
+            String rootId = DocumentsContract.getTreeDocumentId(treeUri);
+            Uri children = DocumentsContract
+                    .buildChildDocumentsUriUsingTree(treeUri, rootId);
+            try (Cursor c = getContentResolver().query(children,
+                    new String[]{DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                            DocumentsContract.Document.COLUMN_DISPLAY_NAME},
+                    null, null, null)) {
+                if (c != null) while (c.moveToNext()) {
+                    if ("history.json".equals(c.getString(1))) {
+                        return DocumentsContract.buildDocumentUriUsingTree(
+                                treeUri, c.getString(0));
+                    }
+                }
+            }
+            if (!create) return null;
+            Uri rootDoc = DocumentsContract
+                    .buildDocumentUriUsingTree(treeUri, rootId);
+            return DocumentsContract.createDocument(getContentResolver(),
+                    rootDoc, "application/json", "history.json");
+        }
+
+        /** history.json contents from the watched folder, or "". */
+        @JavascriptInterface
+        public String readWatchHistory() {
+            try {
+                Uri uri = watchHistoryUri(false);
+                if (uri == null) return "";
+                try (InputStream in = getContentResolver()
+                        .openInputStream(uri);
+                     ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                    if (in == null) return "";
+                    byte[] buf = new byte[8192];
+                    int n;
+                    while ((n = in.read(buf)) > 0) {
+                        out.write(buf, 0, n);
+                        if (out.size() > 4 * 1024 * 1024) break;
+                    }
+                    return out.toString("UTF-8");
+                }
+            } catch (Exception e) { return ""; }
+        }
+
+        /** Write history.json into the watched folder root.
+         *  Returns "ok", "no-folder" or "error". Never blocks playback:
+         *  the page calls this debounced and ignores failures. */
+        @JavascriptInterface
+        public String writeWatchHistory(String json) {
+            String tree = getSharedPreferences("ktv", MODE_PRIVATE)
+                    .getString("watchTree", null);
+            if (tree == null) return "no-folder";
+            try {
+                Uri uri = watchHistoryUri(true);
+                if (uri == null) return "error";
+                try (OutputStream out = getContentResolver()
+                        .openOutputStream(uri, "wt")) {
+                    if (out == null) return "error";
+                    out.write((json == null ? "{}" : json)
+                            .getBytes(StandardCharsets.UTF_8));
+                }
+                return "ok";
+            } catch (Exception e) { return "error"; }
         }
 
         /** Catalogue JSON string served verbatim at GET /api/songs. */
