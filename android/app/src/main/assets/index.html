@@ -152,7 +152,7 @@ input[type=range]{accent-color:var(--orange);padding:0;border:none;background:tr
 <body>
 <header>
   <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-    <h1>Freya <span>KTV</span> <small style="color:var(--muted);font-size:.95rem">v1.31</small></h1>
+    <h1>Freya <span>KTV</span> <small style="color:var(--muted);font-size:.95rem">v1.32</small></h1>
     <button class="btn" id="checkUpdateBtn" type="button">Check for updates</button>
     <span id="updateStatus" role="status" style="color:var(--muted)"></span>
     <span id="updateAction"></span>
@@ -298,6 +298,10 @@ input[type=range]{accent-color:var(--orange);padding:0;border:none;background:tr
     </div>
     <div class="row"><label>Vocal cut <span class="val" id="vocalVal">85%</span>
       <input id="vocalStrength" type="range" min="0" max="100" value="85" aria-label="Vocal removal strength"></label></div>
+    <div class="row">
+      <button class="ghost" id="stemBtn" type="button">Separate vocals (AI)</button>
+      <p class="note" id="stemNote"></p>
+    </div>
     <div class="row"><label>Speed <span class="val" id="speedVal">1.00x</span>
       <input id="speed" type="range" min="50" max="150" value="100" aria-label="Speed"></label></div>
     <div class="row"><label>Key</label>
@@ -607,6 +611,28 @@ function normalizeYtResults(data){
     if(out.length >= 20) break;
   }
   return out;
+}
+/* AI stem dial: strength = vocal cut 0..1. With separated stems the
+   dial is the vocal stem level (1 = singer full, 0 = singer removed)
+   over the instrumental stem; without stems centre-channel is used. */
+function stemDialGains(strength, on, hasStems){
+  const cut = on ? Math.max(0, Math.min(1, strength)) : 0;
+  if(on && hasStems)
+    return {mode:"stems", vocalGain:1-cut, instGain:1, dry:0, wet:0};
+  return {mode:"centre", vocalGain:0, instGain:0, dry:1-cut, wet:cut*0.9};
+}
+function stemButtonLabel(modelState, stemState){
+  if(modelState === "missing") return "Download AI vocal model (33 MB)";
+  if(modelState && modelState.startsWith("downloading"))
+    return "Downloading AI model " + (modelState.split(":")[1] || "0") + "%";
+  if(modelState && modelState.startsWith("error"))
+    return "AI model download failed - tap to retry";
+  if(stemState === "ready") return "AI vocals ready";
+  if(stemState && stemState.startsWith("processing"))
+    return "Separating vocals " + (stemState.split(":")[1] || "0") + "%";
+  if(stemState && stemState.startsWith("error"))
+    return "Separate vocals (AI) - tap to retry";
+  return "Separate vocals (AI)";
 }
 function lyricsIndexAt(lines, t){
   let idx = -1;
@@ -1466,6 +1492,7 @@ document.addEventListener("keydown", e => {
 });
 
 async function playSong(song){
+  if(song.id !== currentId){ stopStemNodes(); stemBuffers = null; }
   currentId = song.id;
   clearTimeout(ytErrorTimer);
   $("npTitle").textContent = song.title;
@@ -1507,6 +1534,7 @@ async function playSong(song){
     applyRate();
   }
   buildLyricsLines(song);
+  refreshStemUi();
   updateIdle(); renderAll();
   ensureLyrics(song).then(() => analyseLocalAudio(song));
   if(!isYt(song)){
@@ -1534,8 +1562,10 @@ function togglePlay(){
 }
 $("playPauseBtn").onclick = togglePlay;
 $("nextBtn").onclick = playNext;
-media.addEventListener("play", () => { setIcon($("playPauseBtn"),"pause"); initAudioGraph(); showControls(); });
-media.addEventListener("pause", () => { setIcon($("playPauseBtn"),"play"); showControls(); });
+media.addEventListener("play", () => { setIcon($("playPauseBtn"),"pause"); initAudioGraph(); syncStemPlayback(); showControls(); });
+media.addEventListener("pause", () => { setIcon($("playPauseBtn"),"play"); stopStemNodes(); showControls(); });
+media.addEventListener("seeked", () => { if(stemNodes) startStemNodes(); });
+media.addEventListener("ratechange", () => { if(stemNodes) startStemNodes(); });
 media.addEventListener("ended", playNext);
 media.addEventListener("loadedmetadata", () => {
   const s = byId(currentId);
@@ -1569,6 +1599,7 @@ $("queueCloseBtn").onclick = () => togglePanel("");
 $("volume").addEventListener("input", e => {
   $("volumeVal").textContent = e.target.value + "%";
   media.volume = Number(e.target.value)/100;
+  if(stemNodes) stemNodes.master.gain.value = Number(e.target.value)/100;
   if(isYt(byId(currentId))) ytCommand("volume", Number(e.target.value));
 });
 media.volume = .9;
@@ -1783,8 +1814,15 @@ window.__ktvBack = () => {
   return false;
 };
 
-/* ---------- Vocal removal: centre-channel (L-R) via WebAudio ---------- */
+/* ---------- Vocal removal ----------
+   Local songs with AI-separated stems: instrumental stem + vocal stem
+   through WebAudio, the dial is the vocal stem level. The media
+   element keeps playing muted as the clock for lyrics/transport.
+   Without stems: centre-channel (L-R) fallback. YouTube: neither. */
 let audioCtx = null, dryGain = null, wetGain = null;
+let stemBuffers = null;      // {songId, vocal, inst}
+let stemNodes = null;        // {vocalSrc, instSrc, vocalGain, instGain, master}
+let stemStartCtx = 0, stemStartOffset = 0, stemLoadingFor = null;
 function initAudioGraph(){
   if(audioCtx) { audioCtx.resume().catch(()=>{}); return; }
   try {
@@ -1802,11 +1840,144 @@ function initAudioGraph(){
     applyVocal();
   } catch(e){ audioCtx = null; }
 }
+function hasStemsForCurrent(){
+  return !!(stemBuffers && stemBuffers.songId === currentId);
+}
+function stopStemNodes(){
+  if(!stemNodes) return;
+  for(const src of [stemNodes.vocalSrc, stemNodes.instSrc]){
+    try { src.stop(); } catch(e){}
+    try { src.disconnect(); } catch(e){}
+  }
+  stemNodes = null;
+}
+function startStemNodes(){
+  if(!audioCtx || !hasStemsForCurrent() || media.paused) return;
+  stopStemNodes();
+  const master = audioCtx.createGain();
+  master.gain.value = Number($("volume").value)/100;
+  master.connect(audioCtx.destination);
+  const mk = (buffer) => {
+    const src = audioCtx.createBufferSource();
+    src.buffer = buffer;
+    src.playbackRate.value = media.playbackRate || 1;
+    const gain = audioCtx.createGain();
+    src.connect(gain); gain.connect(master);
+    return {src, gain};
+  };
+  const v = mk(stemBuffers.vocal), i = mk(stemBuffers.inst);
+  stemNodes = {vocalSrc:v.src, instSrc:i.src, vocalGain:v.gain,
+               instGain:i.gain, master};
+  const offset = Math.max(0, Math.min(media.currentTime || 0,
+                                      stemBuffers.vocal.duration - 0.05));
+  v.src.start(0, offset); i.src.start(0, offset);
+  stemStartCtx = audioCtx.currentTime;
+  stemStartOffset = offset;
+  applyVocal();
+}
+function syncStemPlayback(){
+  if(!vocalOn || !hasStemsForCurrent()){ stopStemNodes(); return; }
+  if(media.paused){ stopStemNodes(); return; }
+  if(!stemNodes){ startStemNodes(); return; }
+  const expected = stemStartOffset +
+    (audioCtx.currentTime - stemStartCtx) * (media.playbackRate || 1);
+  if(Math.abs(expected - (media.currentTime || 0)) > 0.3) startStemNodes();
+}
+setInterval(syncStemPlayback, 1000);
+async function loadStemBuffers(song){
+  if(!song || isYt(song) || stemLoadingFor === song.id) return;
+  if(hasStemsForCurrent()) return;
+  if(bridge()?.stemStatus?.(song.id) !== "ready") return;
+  stemLoadingFor = song.id;
+  try {
+    initAudioGraph();
+    if(!audioCtx) return;
+    const base = "https://com.cameron.ktvhost/stem/" +
+                 encodeURIComponent(song.id.replace(/[^A-Za-z0-9_-]/g, "_"));
+    const [vocalBuf, instBuf] = await Promise.all([
+      fetch(base + "-vocal.wav").then(r => r.arrayBuffer()),
+      fetch(base + "-inst.wav").then(r => r.arrayBuffer())]);
+    const [vocal, inst] = await Promise.all([
+      audioCtx.decodeAudioData(vocalBuf),
+      audioCtx.decodeAudioData(instBuf)]);
+    if(currentId !== song.id) return;
+    stemBuffers = {songId: song.id, vocal, inst};
+    applyVocal(); syncStemPlayback(); refreshStemUi();
+  } catch(e){ /* centre-channel fallback stays */ }
+  finally { stemLoadingFor = null; }
+}
+function refreshStemUi(){
+  const song = byId(currentId);
+  const btn = $("stemBtn"), note = $("stemNote");
+  if(!btn) return;
+  const local = song && !isYt(song) && bridge()?.stemStatus;
+  btn.style.display = local ? "" : "none";
+  note.style.display = local ? "" : "none";
+  if(!local) return;
+  const modelState = bridge().stemModelStatus?.() || "missing";
+  const stemState = bridge().stemStatus(song.id);
+  btn.textContent = stemButtonLabel(modelState, stemState);
+  btn.disabled = stemState === "ready" ||
+                 String(stemState).startsWith("processing") ||
+                 String(modelState).startsWith("downloading");
+  note.textContent = stemState === "ready"
+    ? "Vocal cut dial now controls the separated singer."
+    : (String(stemState).startsWith("error")
+       ? stemState.slice(6) : "");
+  if(stemState === "ready") loadStemBuffers(song);
+}
+window.__ktvStemProgress = (info) => {
+  refreshStemUi();
+  if(info && info.kind === "stem" && info.state === "ready" &&
+     info.songId === currentId){
+    stemBuffers = null;
+    loadStemBuffers(byId(currentId));
+  }
+};
+$("stemBtn").onclick = async () => {
+  const song = byId(currentId);
+  if(!song || isYt(song) || !bridge()?.stemStatus) return;
+  const modelState = bridge().stemModelStatus?.() || "missing";
+  if(modelState !== "ready"){
+    bridge().stemDownloadModel?.();
+    refreshStemUi();
+    return;
+  }
+  if(song.docUri && !song.blob){
+    bridge().stemSeparateDoc?.(song.id, song.docUri);
+  } else if(song.blob){
+    $("stemBtn").disabled = true;
+    $("stemBtn").textContent = "Sending song...";
+    try {
+      bridge().stemUploadBegin?.(song.id);
+      const buf = new Uint8Array(await song.blob.arrayBuffer());
+      const CH = 393216;  // multiple of 3 for clean base64 chunks
+      for(let i = 0; i < buf.length; i += CH){
+        let bin = "";
+        const slice = buf.subarray(i, i + CH);
+        for(let j = 0; j < slice.length; j += 32768)
+          bin += String.fromCharCode.apply(null, slice.subarray(j, j + 32768));
+        bridge().stemUploadChunk?.(btoa(bin));
+      }
+      bridge().stemSeparateUploaded?.(song.id);
+    } catch(e){ toast("Could not send song for separation."); }
+  } else if(song.docUri){
+    bridge().stemSeparateDoc?.(song.id, song.docUri);
+  }
+  refreshStemUi();
+};
 function applyVocal(){
   if(!audioCtx) return;
-  const strength = vocalOn ? Number($("vocalStrength").value)/100 : 0;
-  dryGain.gain.value = 1 - strength;
-  wetGain.gain.value = strength * 0.9;
+  const strength = Number($("vocalStrength").value)/100;
+  const g = stemDialGains(strength, vocalOn, hasStemsForCurrent());
+  dryGain.gain.value = g.dry;
+  wetGain.gain.value = g.wet;
+  if(g.mode === "stems"){
+    if(stemNodes){
+      stemNodes.vocalGain.gain.value = g.vocalGain;
+      stemNodes.instGain.gain.value = g.instGain;
+    } else syncStemPlayback();
+  } else stopStemNodes();
 }
 $("vocalBtn").onclick = () => {
   if(isYt(byId(currentId))){ toast("Vocal removal does not apply to YouTube streams."); return; }
@@ -2144,7 +2315,7 @@ window.addEventListener("message", e => {
 
 
 /* ---------- App updates (public GitHub repo, no token) ---------- */
-const APP_VERSION = "1.31", APP_VERSION_CODE = 32;
+const APP_VERSION = "1.32", APP_VERSION_CODE = 33;
 const UPDATE_REPO = "UK-BreadEnjoyer/freya-ktv";
 function cmpVer(a,b){ const pa=String(a).replace(/^v/,"").split(".").map(Number), pb=String(b).replace(/^v/,"").split(".").map(Number);
   for(let i=0;i<Math.max(pa.length,pb.length);i++){ const d=(pa[i]||0)-(pb[i]||0); if(d) return d; } return 0; }
