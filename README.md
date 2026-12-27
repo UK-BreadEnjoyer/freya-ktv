@@ -157,23 +157,3 @@ instrumental stems cached per song (WAV, ~10 MB/min each). Vocal cut
 dial = separated singer level. Centre-channel fallback without stems.
 YouTube streams unchanged (no audio access). APK now ~32 MB (ONNX
 Runtime arm64 + armv7). versionCode 33, release v1.32.
-
-## 1.34 — YouTube downloads + lyric choice on the phone
-Queued YouTube songs are downloaded with youtubedl-android (yt-dlp, which
-updates itself daily) into app storage or a chosen folder. Default 1080p,
-host is asked (Download settings can turn that off). Phones pick quality
-(or stream only). A song plays from the saved file if ready, otherwise it
-streams. When the lyric match is unsure, the phone that added the song is
-asked; the host screen is offered the choice when the song starts or after
-90s. Restores the onnxruntime dependency dropped in the last build.gradle
-edit. Supersedes the "no download" notes above. versionCode 35.
-
-## 1.35 — Permanent signing key
-Same features as 1.34, signed with the release key held in GitHub Actions
-secrets. Installs before 1.35 need one uninstall. versionCode 36.
-
-## 1.36 — Lyric choice stays on the phone; wait for downloads
-Phone-added songs never open the lyrics chooser on the host; the top match
-shows until the phone picks. A song whose video is queued or downloading
-waits instead of streaming. Stream only, auto-download off or a failed
-download still stream. versionCode 37.
