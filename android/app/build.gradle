@@ -1,0 +1,54 @@
+apply plugin: 'com.android.application'
+
+// Release signing: keystore + passwords live OUTSIDE this project in
+// ~/android-sdk/keystore.properties (never committed, never printed).
+// If that file is absent, release falls back to the debug signing config.
+// (HOME is used, not user.home, matching the study-tool build setup.)
+def keystoreProps = new Properties()
+def keystorePropsFile = new File(System.getenv("HOME") ?: System.getProperty("user.home"), "android-sdk/keystore.properties")
+def hasReleaseSigning = false
+if (keystorePropsFile.exists()) {
+    keystoreProps.load(new FileInputStream(keystorePropsFile))
+    hasReleaseSigning = keystoreProps.containsKey("storeFile")
+}
+
+android {
+    namespace "com.cameron.ktvhost"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.cameron.ktvhost"
+        minSdk 24
+        targetSdk 35
+        versionCode 5
+        versionName "1.4"
+    }
+
+    signingConfigs {
+        release {
+            if (hasReleaseSigning) {
+                storeFile file(keystoreProps["storeFile"])
+                storePassword keystoreProps["storePassword"]
+                keyAlias keystoreProps["keyAlias"]
+                keyPassword keystoreProps["keyPassword"]
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig hasReleaseSigning ? signingConfigs.release : signingConfigs.debug
+        }
+        debug {
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+// No dependencies: framework WebView + ServerSocket only.

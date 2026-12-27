@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Orange music note on transparent; paired with black adaptive background. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FF7A00"
+        android:pathData="M70,26 L70,66.5 A13,10 0 1,0 70,86.5 A13,10 0 1,0 70,66.5 L70,34 L46,40 L46,72.5 A13,10 0 1,0 46,92.5 A13,10 0 1,0 46,72.5 L46,30 Z" />
+</vector>

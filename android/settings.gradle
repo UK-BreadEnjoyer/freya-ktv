@@ -1,0 +1,2 @@
+rootProject.name = 'Freya KTV'
+include ':app'

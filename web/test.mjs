@@ -1,0 +1,181 @@
+// Logic tests for the pure functions inlined in index.html.
+// Run: node test.mjs   (also syntax-checks the whole inline script)
+import { readFileSync } from "node:fs";
+import assert from "node:assert";
+import vm from "node:vm";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const html = readFileSync(join(here, "index.html"), "utf8");
+
+// 1. Whole inline script must parse.
+const script = html.match(/<script>([\s\S]*)<\/script>/)[1];
+new vm.Script(script); // throws on syntax error
+console.log("syntax: inline script parses");
+
+// 2. Extract and evaluate the pure section.
+const pure = html.match(/\/\*PURE_START\*\/([\s\S]*?)\/\*PURE_END\*\//)[1];
+const api = {};
+vm.runInNewContext(
+  pure + "\n;Object.assign(this.__api, {parseLRC, parseFilename, detectLanguage," +
+  "pickConfidentLyrics, spreadPlainLyrics, lyricsToLines, romanizeLine, romanizeKorean, fmtTime," +
+  "isValidVideoId, parseYouTubeId, cleanYouTubeTitle, parseYouTubeTitle, isPlaceholderYtTitle, parseOEmbed, ytEmbedFallbackUrl," +
+  "normalizeYtResults, lyricsIndexAt});",
+  { __api: api, URL }
+);
+const { parseLRC, parseFilename, detectLanguage, pickConfidentLyrics,
+        spreadPlainLyrics, romanizeLine, romanizeKorean, isValidVideoId,
+        parseYouTubeId, cleanYouTubeTitle, parseYouTubeTitle, isPlaceholderYtTitle,
+        parseOEmbed, ytEmbedFallbackUrl, normalizeYtResults, lyricsIndexAt } = api;
+let n = 0;
+const eq = (a, b, msg) => { assert.deepStrictEqual(JSON.parse(JSON.stringify(a)), b, msg); n++; };
+
+// Filename parsing
+eq(parseFilename("Jay Chou - 青花瓷.mp3"), { artist: "Jay Chou", title: "青花瓷" });
+eq(parseFilename("01 - Adele - Hello.flac"), { artist: "Adele", title: "Hello" });
+eq(parseFilename("NoArtistTitle.mp4"), { artist: "", title: "NoArtistTitle" });
+eq(parseFilename("A - B - C.mkv"), { artist: "A", title: "B - C" });
+
+// Language detection
+eq(detectLanguage("青花瓷"), "Mandarin");
+eq(detectLanguage("さくら"), "Japanese");
+eq(detectLanguage("桜の花"), "Japanese"); // kana wins over kanji
+eq(detectLanguage("사랑해"), "Korean");
+eq(detectLanguage("Hello World"), "English");
+eq(detectLanguage("123"), "Other");
+
+// LRC parsing: multiple stamps, fractional variants, sorting, empty lines dropped
+eq(parseLRC("[00:10.50]second\n[00:05.00]first\n[01:00]third"),
+   [{ time: 5, text: "first" }, { time: 10.5, text: "second" }, { time: 60, text: "third" }]);
+eq(parseLRC("[00:01.00][00:20.00]chorus"),
+   [{ time: 1, text: "chorus" }, { time: 20, text: "chorus" }]);
+eq(parseLRC("[ti:Title]\nplain line"), []);
+eq(parseLRC(""), []);
+
+// Plain lyrics spread over duration
+const spread = spreadPlainLyrics("one\ntwo\nthree", 100);
+assert.strictEqual(spread.length, 3); n++;
+assert.ok(spread[0].time < spread[1].time && spread[1].time < spread[2].time && spread[2].time < 100); n++;
+
+// Confident LRCLIB pick
+const cands = [
+  { trackName: "Hello", artistName: "Adele", duration: 295, syncedLyrics: "[00:01]hi" },
+  { trackName: "Hello", artistName: "Lionel Richie", duration: 249, syncedLyrics: "x" },
+  { trackName: "Hello (Live)", artistName: "Adele", duration: 310, plainLyrics: "y" }
+];
+eq(pickConfidentLyrics(cands, "Hello", "Adele", 296).duration, 295);
+eq(pickConfidentLyrics(cands, "Hello", "Adele", 200), null);      // duration far off
+eq(pickConfidentLyrics(cands, "Goodbye", "Adele", 295), null);    // no exact title
+eq(pickConfidentLyrics([], "Hello", "Adele", 295), null);
+eq(pickConfidentLyrics([{ trackName: "Solo", artistName: "X", plainLyrics: "p" }],
+   "Solo", "X", 0).plainLyrics, "p");                               // single exact, no duration
+
+// Romanisation with a stub roman.json
+const roman = { pinyin: { "你": "nǐ", "好": "hǎo" },
+                jyutping: { "你": "nei5", "好": "hou2" },
+                romaji: { "きゃ": "kya", "き": "ki", "愛": "ai" } };
+eq(romanizeLine("你好", "Mandarin", roman), "nǐ hǎo");
+eq(romanizeLine("你好", "Cantonese", roman), "nei5 hou2");
+eq(romanizeLine("きゃ愛", "Japanese", roman), "kyaai"); // 2-char kana key wins
+eq(romanizeLine("Hello", "English", roman), "");
+eq(romanizeKorean("사랑"), "sa rang");
+eq(romanizeKorean("한글"), "han geul");
+
+// Real roman.json sanity (if present alongside)
+try {
+  const real = JSON.parse(readFileSync(join(here, "roman.json"), "utf8"));
+  assert.ok(Object.keys(real.pinyin).length > 1000);
+  assert.ok(Object.keys(real.jyutping).length > 1000);
+  assert.ok(Object.keys(real.romaji).length > 1000);
+  assert.ok(romanizeLine("你好", "Mandarin", real).length > 0);
+  n += 4;
+  console.log("roman.json: pinyin/jyutping/romaji present, sample 你好 ->",
+              romanizeLine("你好", "Mandarin", real), "/", romanizeLine("你好", "Cantonese", real));
+} catch (e) { console.log("roman.json check skipped:", e.message); }
+
+// YouTube ID parsing (paste-link path)
+eq(parseYouTubeId("dQw4w9WgXcQ"), "dQw4w9WgXcQ");
+eq(parseYouTubeId("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42s"), "dQw4w9WgXcQ");
+eq(parseYouTubeId("https://youtu.be/dQw4w9WgXcQ?si=abc"), "dQw4w9WgXcQ");
+eq(parseYouTubeId("https://m.youtube.com/watch?v=dQw4w9WgXcQ"), "dQw4w9WgXcQ");
+eq(parseYouTubeId("https://music.youtube.com/watch?v=dQw4w9WgXcQ"), "dQw4w9WgXcQ");
+eq(parseYouTubeId("https://www.youtube.com/shorts/dQw4w9WgXcQ"), "dQw4w9WgXcQ");
+eq(parseYouTubeId("https://www.youtube.com/live/dQw4w9WgXcQ"), "dQw4w9WgXcQ");
+eq(parseYouTubeId("https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"), "dQw4w9WgXcQ");
+eq(parseYouTubeId("https://example.com/watch?v=dQw4w9WgXcQ"), "");
+eq(parseYouTubeId("https://www.youtube.com/watch?v=short"), "");
+eq(parseYouTubeId("not a link"), "");
+eq(parseYouTubeId(""), "");
+eq(isValidVideoId("dQw4w9WgXcQ"), true);
+eq(isValidVideoId("dQw4w9WgXc!"), false);
+
+// YouTube title cleaning / artist split (lyrics lookup input)
+eq(cleanYouTubeTitle("Jay Chou - 青花瓷 (Official Music Video)"), "Jay Chou - 青花瓷");
+eq(parseYouTubeTitle("Joker Xue - 演员 [Karaoke]", "KTV Channel"),
+   { artist: "Joker Xue", title: "演员" });
+eq(parseYouTubeTitle("演员", "Joker Xue - Topic"),
+   { artist: "Joker Xue", title: "演员" });
+// Cameron bug 27 Dec: youtu.be/erjIy7CjLI0 肆无忌惮 pasted with no title
+eq(parseYouTubeId("https://youtu.be/erjIy7CjLI0?si=fgryWnh_BS4GU2U6"), "erjIy7CjLI0");
+eq(parseYouTubeTitle("薛之謙 Joker Xue《肆無忌憚》Official Music Video", "薛之謙 JokerXue"),
+   { artist: "薛之謙 Joker Xue", title: "肆無忌憚" });
+eq(parseOEmbed({ title: "薛之謙 Joker Xue《肆無忌憚》Official Music Video",
+                 author_name: "薛之謙 JokerXue" }),
+   { title: "薛之謙 Joker Xue《肆無忌憚》Official Music Video", channel: "薛之謙 JokerXue" });
+eq(parseOEmbed({ error: "no" }), null);
+eq(parseOEmbed(null), null);
+eq(isPlaceholderYtTitle("YouTube song"), true);
+eq(isPlaceholderYtTitle(""), true);
+eq(isPlaceholderYtTitle("肆無忌憚"), false);
+eq(parseYouTubeTitle("", ""), { artist: "", title: "" }); // never lyric-search placeholder
+eq(pickConfidentLyrics([{ trackName: "肆無忌憚", artistName: "Joker Xue", duration: 260, plainLyrics: "x" }],
+   "肆無忌憚", "薛之謙 Joker Xue", 0).artistName, "Joker Xue");
+eq(ytEmbedFallbackUrl("erjIy7CjLI0"),
+   "https://www.youtube-nocookie.com/embed/erjIy7CjLI0?autoplay=1&rel=0&playsinline=1&enablejsapi=1");
+
+// Search result normalisation: Invidious, Piped, Data API, host proxy
+eq(normalizeYtResults([
+  { type: "video", videoId: "dQw4w9WgXcQ", title: "Song", author: "Chan", lengthSeconds: 200 },
+  { type: "channel", videoId: "aaaaaaaaaaa", title: "Chan" },
+  { type: "video", videoId: "dQw4w9WgXcQ", title: "Dupe", author: "Chan" },
+  { type: "video", videoId: "bad", title: "Nope" }
+]), [{ videoId: "dQw4w9WgXcQ", title: "Song", channel: "Chan", duration: 200,
+       thumbnail: "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg" }]);
+eq(normalizeYtResults({ items: [
+  { type: "stream", url: "/watch?v=dQw4w9WgXcQ", title: "Song",
+    uploaderName: "Chan", duration: 200 }
+]}).length, 1);
+eq(normalizeYtResults({ items: [
+  { id: { videoId: "dQw4w9WgXcQ" },
+    snippet: { title: "Song", channelTitle: "Chan",
+               thumbnails: { medium: { url: "https://img/x.jpg" } } } }
+]}), [{ videoId: "dQw4w9WgXcQ", title: "Song", channel: "Chan", duration: 0,
+         thumbnail: "https://img/x.jpg" }]);
+eq(normalizeYtResults({ ok: true, results: [
+  { videoId: "dQw4w9WgXcQ", title: "Song", channel: "Chan", duration: 200,
+    thumbnail: "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg" }
+]}).length, 1);
+eq(normalizeYtResults(null), []);
+eq(normalizeYtResults({}), []);
+
+// Lyric line index (shared by file playback and YouTube embed time)
+const lines = [{ time: 5, text: "a" }, { time: 10, text: "b" }, { time: 20, text: "c" }];
+eq(lyricsIndexAt(lines, 0), -1);
+eq(lyricsIndexAt(lines, 5), 0);
+eq(lyricsIndexAt(lines, 19.9), 1);
+eq(lyricsIndexAt(lines, 999), 2);
+eq(lyricsIndexAt([], 10), -1);
+
+// Guest + embed inline scripts must parse too
+for (const rel of ["../android/app/src/main/assets/guest.html", "yt-embed.html"]) {
+  const page = readFileSync(join(here, rel), "utf8");
+  new vm.Script(page.match(/<script>([\s\S]*)<\/script>/)[1]);
+  n++;
+  console.log("syntax:", rel, "parses");
+}
+// No download/rip machinery anywhere in the host page
+assert.ok(!/yt-dlp|youtube-dl|videoplayback|googlevideo/.test(html),
+          "no download/rip endpoints"); n++;
+
+console.log(`All ${n} assertions passed.`);

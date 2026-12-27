@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>YouTube player</title>
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden}
+  #player{position:absolute;inset:0;width:100%;height:100%}
+  #player iframe{width:100%;height:100%;border:0}
+  #msg{color:#fff;font-family:system-ui,sans-serif;padding:20px;text-align:center}
+</style>
+</head>
+<body>
+<div id="player"></div>
+<script>
+"use strict";
+/* Official YouTube IFrame player. Streams only - nothing is downloaded.
+   Reports time/state to the Freya KTV parent page and accepts commands.
+   Fallback chain (embed "unavailable" in WebView is often origin/referrer
+   or host related): IFrame API on youtube.com -> IFrame API on
+   youtube-nocookie.com -> plain embed iframe with referrerpolicy. */
+var videoId = new URLSearchParams(location.search).get("id") || "";
+var player = null, ready = false, lastState = -1, attempt = 0, fallback = false;
+
+function post(event, extra) {
+  var msg = { type: "ktv-yt", event: event, videoId: videoId };
+  if (extra) for (var k in extra) msg[k] = extra[k];
+  if (window.parent && window.parent !== window) window.parent.postMessage(msg, "*");
+}
+function snapshot(event) {
+  var extra = {};
+  try {
+    if (player && ready && !fallback) {
+      extra.time = player.getCurrentTime() || 0;
+      extra.duration = player.getDuration() || 0;
+      extra.playing = player.getPlayerState() === 1; // YT.PlayerState.PLAYING
+      var data = player.getVideoData ? player.getVideoData() : null;
+      if (data) { extra.title = data.title || ""; extra.author = data.author || ""; }
+    }
+  } catch (e) {}
+  post(event, extra);
+}
+function plainFallback() {
+  fallback = true; ready = false;
+  var host = attempt >= 2 ? "www.youtube.com" : "www.youtube-nocookie.com";
+  document.getElementById("player").innerHTML =
+    '<iframe src="https://' + host + "/embed/" + videoId +
+    '?autoplay=1&rel=0&playsinline=1" referrerpolicy="strict-origin-when-cross-origin" ' +
+    'allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; ' +
+    'picture-in-picture; web-share" allowfullscreen title="YouTube player"></iframe>';
+  post("fallback", { playing: true });
+}
+function createPlayer(host) {
+  attempt++;
+  ready = false; lastState = -1;
+  document.getElementById("player").innerHTML = "";
+  var div = document.createElement("div"); div.id = "ytapi";
+  document.getElementById("player").appendChild(div);
+  player = new YT.Player("ytapi", {
+    videoId: videoId,
+    host: host,
+    playerVars: {
+      autoplay: 1, controls: 1, rel: 0, playsinline: 1,
+      enablejsapi: 1, origin: location.origin,
+      widget_referrer: location.href
+    },
+    events: {
+      onReady: function () {
+        ready = true;
+        try { player.playVideo(); } catch (e) {}
+        snapshot("ready");
+      },
+      onStateChange: function (e) {
+        if (e.data === 0) { snapshot("ended"); return; } // ENDED
+        if (e.data !== lastState) { lastState = e.data; snapshot("state"); }
+      },
+      onError: function (e) {
+        // 2 bad id, 5 HTML5 error, 100 not found/private,
+        // 101/150 embedding blocked, 153 referrer/origin config.
+        if (attempt === 1 && e.data !== 100) {
+          try { player.destroy(); } catch (err) {}
+          createPlayer("https://www.youtube-nocookie.com");
+        } else if (attempt === 2 && e.data !== 100) {
+          plainFallback();
+        } else {
+          post("error", { code: e.data });
+        }
+      }
+    }
+  });
+}
+
+if (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) {
+  document.body.innerHTML = '<p id="msg">No video selected.</p>';
+  post("error", { code: 2 });
+} else {
+  var tag = document.createElement("script");
+  tag.src = "https://www.youtube.com/iframe_api";
+  tag.onerror = function () { plainFallback(); };
+  document.head.appendChild(tag);
+  // If the API never loads (blocked/offline), fall back to plain embed.
+  setTimeout(function () { if (!ready && !fallback && !player) plainFallback(); }, 8000);
+}
+
+window.onYouTubeIframeAPIReady = function () {
+  if (!fallback) createPlayer("https://www.youtube.com");
+};
+
+setInterval(function () { if (ready && !fallback) snapshot("time"); }, 250);
+
+window.addEventListener("message", function (e) {
+  if (e.source !== window.parent) return;
+  var d = e.data;
+  if (!d || d.type !== "ktv-yt-cmd" || !player || !ready || fallback) return;
+  try {
+    if (d.cmd === "play") player.playVideo();
+    else if (d.cmd === "pause") player.pauseVideo();
+    else if (d.cmd === "seek" && typeof d.value === "number") player.seekTo(d.value, true);
+    else if (d.cmd === "volume" && typeof d.value === "number")
+      player.setVolume(Math.max(0, Math.min(100, d.value)));
+    else if (d.cmd === "rate" && typeof d.value === "number")
+      player.setPlaybackRate(d.value);
+  } catch (err) {}
+});
+</script>
+</body>
+</html>
