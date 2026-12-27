@@ -60,3 +60,10 @@ APK: ~/workspace/your_files/freya-ktv-1.4.apk (versionCode 5).
 Cameron chose public instead of private (27 Dec): repo
 UK-BreadEnjoyer/freya-ktv public, updater checks releases with no token.
 (Sections 1.1–1.3 above describe the app under its old KTV Host name/repo.)
+
+## 1.5 — Launcher icon
+Approved FREYA-style icon (cream/brown/orange microphone + YA bubble) as
+launcher icon all densities + adaptive icon. APK:
+~/workspace/your_files/freya-ktv-1.5.apk (versionCode 6). Note: icon PNGs
+are binary and cannot be pushed via the GitHub connector snapshot; they live
+in android/app/src/main/res/mipmap-*/ locally.
