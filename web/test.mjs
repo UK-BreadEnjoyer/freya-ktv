@@ -21,13 +21,14 @@ vm.runInNewContext(
   pure + "\n;Object.assign(this.__api, {parseLRC, parseFilename, detectLanguage," +
   "pickConfidentLyrics, spreadPlainLyrics, lyricsToLines, romanizeLine, romanizeKorean, fmtTime," +
   "isValidVideoId, parseYouTubeId, cleanYouTubeTitle, parseYouTubeTitle, isPlaceholderYtTitle, parseOEmbed, ytEmbedFallbackUrl," +
-  "normalizeYtResults, lyricsIndexAt});",
+  "normalizeYtResults, lyricsIndexAt, stemDialGains, stemButtonLabel});",
   { __api: api, URL }
 );
 const { parseLRC, parseFilename, detectLanguage, pickConfidentLyrics,
         spreadPlainLyrics, romanizeLine, romanizeKorean, isValidVideoId,
         parseYouTubeId, cleanYouTubeTitle, parseYouTubeTitle, isPlaceholderYtTitle,
-        parseOEmbed, ytEmbedFallbackUrl, normalizeYtResults, lyricsIndexAt } = api;
+        parseOEmbed, ytEmbedFallbackUrl, normalizeYtResults, lyricsIndexAt,
+        stemDialGains, stemButtonLabel } = api;
 let n = 0;
 const eq = (a, b, msg) => { assert.deepStrictEqual(JSON.parse(JSON.stringify(a)), b, msg); n++; };
 
@@ -182,7 +183,7 @@ assert.ok(html.includes("https://api.piped.private.coffee"),
           "proven search instance present"); n++;
 assert.ok(html.includes('"https://com.cameron.ktvhost"'),
           "embed loads from app-ID origin"); n++;
-assert.ok(html.includes('APP_VERSION = "1.31"'), "version label current"); n++;
+assert.ok(html.includes('APP_VERSION = "1.32"'), "version label current"); n++;
 const embedPage = readFileSync(join(here, "yt-embed.html"), "utf8");
 assert.ok(embedPage.includes('APP_ORIGIN'), "embed sets origin identity"); n++;
 assert.ok(!/attempt === 2[\\s\\S]{0,80}plainFallback/.test(embedPage),
@@ -239,4 +240,17 @@ assert.ok(html.includes("analyseLocalAudio") && html.includes("altTitle"),
 assert.ok(!/yt-dlp|youtube-dl|videoplayback|googlevideo/.test(html),
           "no download/rip endpoints"); n++;
 
-console.log(`All ${n} assertions passed.`);
+
+// AI stem dial: cut 100% = singer removed, 0% = singer full, stems mode
+eq(stemDialGains(1, true, true), {mode:"stems", vocalGain:0, instGain:1, dry:0, wet:0});
+eq(stemDialGains(0, true, true), {mode:"stems", vocalGain:1, instGain:1, dry:0, wet:0});
+eq(stemDialGains(0.85, true, true).vocalGain, 0.15000000000000002);
+eq(stemDialGains(0.85, false, true), {mode:"centre", vocalGain:0, instGain:0, dry:1, wet:0});
+eq(stemDialGains(0.85, true, false).mode, "centre");
+eq(stemDialGains(2, true, true).vocalGain, 0);
+eq(stemButtonLabel("missing", "none"), "Download AI vocal model (33 MB)");
+eq(stemButtonLabel("downloading:42", "none"), "Downloading AI model 42%");
+eq(stemButtonLabel("ready", "none"), "Separate vocals (AI)");
+eq(stemButtonLabel("ready", "processing:57"), "Separating vocals 57%");
+eq(stemButtonLabel("ready", "ready"), "AI vocals ready");
+console.log(n + " assertions passed");
