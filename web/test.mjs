@@ -183,7 +183,7 @@ assert.ok(html.includes("https://api.piped.private.coffee"),
           "proven search instance present"); n++;
 assert.ok(html.includes('"https://com.cameron.ktvhost"'),
           "embed loads from app-ID origin"); n++;
-assert.ok(html.includes('APP_VERSION = "1.34"'), "version label current"); n++;
+assert.ok(html.includes('APP_VERSION = "1.35"'), "version label current"); n++;
 const embedPage = readFileSync(join(here, "yt-embed.html"), "utf8");
 assert.ok(embedPage.includes('APP_ORIGIN'), "embed sets origin identity"); n++;
 assert.ok(!/attempt === 2[\\s\\S]{0,80}plainFallback/.test(embedPage),

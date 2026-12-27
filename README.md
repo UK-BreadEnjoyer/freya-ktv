@@ -167,3 +167,7 @@ streams. When the lyric match is unsure, the phone that added the song is
 asked; the host screen is offered the choice when the song starts or after
 90s. Restores the onnxruntime dependency dropped in the last build.gradle
 edit. Supersedes the "no download" notes above. versionCode 35.
+
+## 1.35 — Permanent signing key
+Same features as 1.34, signed with the release key held in GitHub Actions
+secrets. Installs before 1.35 need one uninstall. versionCode 36.
