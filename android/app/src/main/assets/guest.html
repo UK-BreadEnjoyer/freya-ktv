@@ -430,14 +430,22 @@
   /* ---- My songs: download progress and "which lyrics?" ---- */
   var mineEl = document.getElementById('mine');
   var mine = [];
-  function track(id, code, title) {
+  function save() {
+    try {
+      localStorage.setItem('ktv-mine', JSON.stringify(mine.slice(-10).map(function (m) {
+        return { id: m.id, code: m.code, title: m.title, until: m.until };
+      })));
+    } catch (e) {}
+  }
+  function track(id, code, title, until) {
     if (!id) return;
     var el = document.createElement('div');
     el.className = 'mine';
     mineEl.insertBefore(el, mineEl.firstChild);
-    var item = { id: id, code: code, title: title, el: el, shown: '', until: Date.now() + 15 * 60000 };
+    var item = { id: id, code: code, title: title, el: el, shown: '', until: until || Date.now() + 3 * 3600000 };
     mine.push(item);
     draw(item, {});
+    save();
   }
   function line(parent, text) {
     var d = document.createElement('div');
@@ -499,6 +507,11 @@
     });
     el.appendChild(b);
   }
+  try {
+    JSON.parse(localStorage.getItem('ktv-mine') || '[]').forEach(function (m) {
+      if (m.until > Date.now() && m.code === codeEl.value) track(m.id, m.code, m.title, m.until);
+    });
+  } catch (e) {}
   setInterval(function () {
     mine.forEach(function (item) {
       if (Date.now() > item.until) return;

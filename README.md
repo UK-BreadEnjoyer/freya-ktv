@@ -171,3 +171,9 @@ edit. Supersedes the "no download" notes above. versionCode 35.
 ## 1.35 — Permanent signing key
 Same features as 1.34, signed with the release key held in GitHub Actions
 secrets. Installs before 1.35 need one uninstall. versionCode 36.
+
+## 1.36 — Lyric choice stays on the phone; wait for downloads
+Phone-added songs never open the lyrics chooser on the host; the top match
+shows until the phone picks. A song whose video is queued or downloading
+waits instead of streaming. Stream only, auto-download off or a failed
+download still stream. versionCode 37.

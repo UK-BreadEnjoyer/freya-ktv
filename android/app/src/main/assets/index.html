@@ -152,7 +152,7 @@ input[type=range]{accent-color:var(--orange);padding:0;border:none;background:tr
 <body>
 <header>
   <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-    <h1>Freya <span>KTV</span> <small style="color:var(--muted);font-size:.95rem">v1.35</small></h1>
+    <h1>Freya <span>KTV</span> <small style="color:var(--muted);font-size:.95rem">v1.36</small></h1>
     <button class="btn" id="checkUpdateBtn" type="button">Check for updates</button>
     <button class="ghost" id="downloadsBtn" type="button">Download settings</button>
     <span id="updateStatus" role="status" style="color:var(--muted)"></span>
@@ -267,6 +267,7 @@ input[type=range]{accent-color:var(--orange);padding:0;border:none;background:tr
     <div class="qr-url" id="idleQrUrl"></div>
     <button class="btn" id="exitIdleBtn" type="button">Exit player</button>
   </div>
+  <div id="waitBox" role="status" style="display:none;position:absolute;left:0;right:0;bottom:30%;z-index:5;text-align:center;font-size:1.8rem;font-weight:800;color:var(--orange2)"></div>
   <div id="lyricsBox">
     <div id="dragOffset" style="display:none;color:var(--orange2);font-weight:800;font-size:1.2rem"></div>
     <div id="prevLine"></div>
@@ -786,21 +787,21 @@ function pollRequests(){
     if(r.youtube && isValidVideoId(r.youtube.videoId)){
       ensureYtSong(r.youtube).then(song => {
         if(!song) return;
+        trackRequest(r.requestId, song);
+        guestDownload(song, r.quality);   // chosen on the phone, never ask the host
         queue.push(song.id); saveQueue(); renderQueue(); maybeAutoPlay();
         toast((r.name ? r.name + " added: " : "Guest added: ") + song.title);
-        trackRequest(r.requestId, song);
         ensureLyrics(song);
-        guestDownload(song, r.quality);   // chosen on the phone, never ask the host
       });
       continue;
     }
     const song = songs.find(s => s.id === (r.songId || r.id));
     if(!song) continue;
+    trackRequest(r.requestId, song);
+    if(isYt(song)) guestDownload(song, r.quality);
     queue.push(song.id);
     toast((r.name ? r.name + " added: " : "Guest added: ") + song.title);
-    trackRequest(r.requestId, song);
     ensureLyrics(song);   // deferred fetch starts on first queue
-    if(isYt(song)) guestDownload(song, r.quality);
   }
   if(reqs.length){ saveQueue(); renderQueue(); maybeAutoPlay(); }
 }
@@ -866,6 +867,7 @@ function startDownload(song, quality){
 }
 function guestDownload(song, quality){
   const st = downloadSettings();
+  song.streamOnly = quality === 0; idbPut(song).catch(()=>{});
   if(!st.auto || quality === 0){ publish(song.id, { download: { state: "off" } }); return; }
   const q = quality > 0 ? quality : st.quality;
   const v = videoStatus(song.youtubeId);
@@ -894,13 +896,43 @@ $("qualityStream").onclick = () => closeQuality(0);
 /* Host queued a YouTube song: ask (if wanted) then download. */
 function hostDownload(song){
   if(!isYt(song)) return;
-  qualityPrompts = qualityPrompts.then(async () => {
-    const st = downloadSettings();
+  const needed = () => {
     const state = videoStatus(song.youtubeId).state;
-    if(!st.auto || state === "ready" || state === "downloading" || state === "queued") return;
-    const q = st.ask ? await askQuality(song, st.quality) : st.quality;
-    if(q) startDownload(song, q);
-  }).catch(()=>{});
+    return downloadSettings().auto && !["ready","downloading","queued"].includes(state);
+  };
+  if(!needed()) return;
+  deciding.add(song.id);   // the player waits for this answer
+  qualityPrompts = qualityPrompts.then(async () => {
+    if(needed()){
+      const st = downloadSettings();
+      const q = st.ask ? await askQuality(song, st.quality) : st.quality;
+      song.streamOnly = !q; idbPut(song).catch(()=>{});
+      if(q) startDownload(song, q);
+    }
+  }).catch(()=>{}).then(() => { deciding.delete(song.id); resumeWaiting(song.id); });
+}
+/* A song whose video is on its way waits for it rather than streaming. */
+const deciding = new Set();
+let waitingFor = null;
+function stillComing(song){
+  return deciding.has(song.id) ||
+    ["downloading","queued"].includes(videoStatus(song.youtubeId).state);
+}
+function showWaiting(song){
+  const on = !!song && waitingFor === song.id;
+  $("waitBox").style.display = on ? "" : "none";
+  $("lyricsBox").style.visibility = on ? "hidden" : "";
+  if(!on) return;
+  const v = videoStatus(song.youtubeId);
+  $("waitBox").textContent = v.state === "downloading"
+    ? "Downloading video " + (v.percent || 0) + "%" : "Waiting to download";
+}
+function resumeWaiting(songId){
+  if(waitingFor !== songId) return;
+  const song = byId(songId);
+  if(!song || currentId !== songId) return;
+  if(stillComing(song)) showWaiting(song);
+  else playSong(song);
 }
 let dlRenderTimer = null;
 window.__ktvVideoProgress = info => {
@@ -909,6 +941,7 @@ window.__ktvVideoProgress = info => {
   const song = songs.find(s => isYt(s) && s.youtubeId === info.videoId);
   if(song) publish(song.id, { download: { state: info.state, percent: info.percent } });
   if(info.state === "error") toast("Download failed (will stream instead): " + info.message);
+  if(song) resumeWaiting(song.id);
   else if(info.state === "ready" && info.message) toast(info.message);
   if($("downloadsModal").classList.contains("open") && info.state !== "downloading") showDownloadSettings();
   // Percent ticks often; redraw at most once a second so taps are not swallowed.
@@ -1241,8 +1274,8 @@ function renderSongs(){
 function byId(id){ return songs.find(s=>s.id===id); }
 async function songAction(act, id){
   const s = byId(id); if(!s) return;
-  if(act === "queue"){ queue.push(id); saveQueue(); renderQueue(); maybeAutoPlay(); toast("Queued: " + s.title); ensureLyrics(s); hostDownload(s); }
-  else if(act === "play"){ queue.unshift(id); saveQueue(); renderQueue(); openPlayer(); playNext(); hostDownload(s); }
+  if(act === "queue"){ hostDownload(s); queue.push(id); saveQueue(); renderQueue(); maybeAutoPlay(); toast("Queued: " + s.title); ensureLyrics(s); }
+  else if(act === "play"){ hostDownload(s); queue.unshift(id); saveQueue(); renderQueue(); openPlayer(); playNext(); }
   else if(act === "lyrics"){ openLyricsEditor(s); }
   else if(act === "delete"){
     if(!confirm("Delete \"" + s.title + "\" from this device?")) return;
@@ -1336,6 +1369,8 @@ async function ensureLyrics(song, force){
                                           (song.id === currentId ? currentDurationSec() : 0));
     let chosen = confident;
     if(!chosen && withLyrics.length) chosen = await chooseLyrics(song, withLyrics.slice(0, 8));
+    if(chosen === undefined && !confident && withLyrics.length) return;
+    if(song.provisionalLyrics){ song.lyrics = ""; song.provisionalLyrics = false; song.romanCache = null; }
     // Lyrics typed in by hand while we were waiting for a pick win.
     if(song.lyrics && !force){ publish(song.id, { lyrics: "ready", options: [] }); return; }
     song.lyricsChecked = true;
@@ -1365,35 +1400,38 @@ function showChooser(song, candidates, stillNeeded){
   chooserQueue = result.catch(()=>{});
   return result;
 }
-/* Songs added from a phone: that phone picks. The host screen is offered
-   the same choice if the song starts, or after 90s; first answer wins. */
-const pendingChoices = new Map();  // songId -> {candidates, options, finish, askHost}
-const HOST_FALLBACK_MS = 90000;
+/* Songs added from a phone: only that phone is asked, so nothing covers the
+   lyrics on the host. If the song starts first, the top match is shown
+   meanwhile and the phone can still change it. */
+const pendingChoices = new Map();  // songId -> {candidates, options, finish, provisional}
 function lyricPreview(c){
   return String(c.syncedLyrics || c.plainLyrics || "").replace(/\[[^\]]*\]/g, "")
     .split(/\r?\n/).map(x => x.trim()).filter(Boolean).slice(0, 2).join(" / ").slice(0, 90);
 }
 function chooseLyrics(song, candidates){
-  if(!hasGuests(song.id)) return showChooser(song, candidates);
+  if(!hasGuests(song.id)){
+    // Never pop up over a song being sung; undefined = ask again another time.
+    if($("player").classList.contains("open") && currentId){
+      toast("Unsure of lyrics for " + song.title + " - pick them with the Lyrics button.");
+      return Promise.resolve(undefined);
+    }
+    return showChooser(song, candidates);
+  }
   return new Promise(resolve => {
-    let done = false, asked = false, timer = null;
-    const finish = value => {
-      if(done) return;
-      done = true; clearTimeout(timer); pendingChoices.delete(song.id);
-      if(chooserSongId === song.id) closeChooser(null);
-      resolve(value);
-    };
-    const askHost = () => {
-      if(done || asked) return;
-      asked = true;
-      showChooser(song, candidates, () => !done).then(v => { if(v !== undefined) finish(v); });
+    const finish = value => { pendingChoices.delete(song.id); resolve(value); };
+    const provisional = () => {
+      if(song.lyrics) return;
+      const best = candidates.find(c => c.syncedLyrics) || candidates[0];
+      song.lyrics = best.syncedLyrics || best.plainLyrics || "";
+      song.provisionalLyrics = true; song.romanCache = null;
+      if(song.id === currentId) buildLyricsLines(song);
     };
     const options = candidates.map(c => ({
       title: c.trackName || c.name || "", artist: c.artistName || c.artist || "",
       duration: c.duration || 0, synced: !!c.syncedLyrics, preview: lyricPreview(c) }));
-    pendingChoices.set(song.id, { candidates, options, finish, askHost });
+    pendingChoices.set(song.id, { candidates, options, finish, provisional });
     publish(song.id, { lyrics: "choose", options });
-    if(currentId === song.id) askHost(); else timer = setTimeout(askHost, HOST_FALLBACK_MS);
+    if(currentId === song.id) provisional();
   });
 }
 function openChooser(song, candidates){
@@ -1431,7 +1469,7 @@ function openLyricsEditor(song){
 $("lyricsCancel").onclick = () => $("lyricsModal").classList.remove("open");
 $("lyricsSave").onclick = async () => {
   const s = byId(editingSongId); if(!s) return;
-  s.lyrics = $("lyricsText").value; s.lyricsChecked = true; s.romanCache = null;
+  s.lyrics = $("lyricsText").value; s.provisionalLyrics = false; s.lyricsChecked = true; s.romanCache = null;
   await idbPut(s); $("lyricsModal").classList.remove("open"); renderSongs();
   if(s.id === currentId) buildLyricsLines(s);
   toast("Lyrics saved");
@@ -1739,6 +1777,8 @@ async function playSong(song){
   const saved = isYt(song) ? videoStatus(song.youtubeId) : null;
   playingLocal = !!(saved && saved.state === "ready");
   localUri = playingLocal ? saved.uri : "";
+  waitingFor = isYt(song) && !playingLocal && stillComing(song) ? song.id : null;
+  showWaiting(song);
   clearTimeout(ytErrorTimer);
   $("npTitle").textContent = song.title;
   $("npArtist").textContent = (song.artist || "") + (isStream(song) ? " · YouTube" : "");
@@ -1750,6 +1790,13 @@ async function playSong(song){
   song.lastPlayed = Date.now(); song.playCount = (song.playCount||0) + 1;
   await idbPut(song);
   if(currentId !== song.id) return;
+  if(waitingFor === song.id){
+    stopYt(); media.pause(); media.removeAttribute("src"); media.load();
+    buildLyricsLines(song); refreshStemUi(); updateIdle(); renderAll(); showControls();
+    pendingChoices.get(song.id)?.provisional();
+    ensureLyrics(song);
+    return;
+  }
   if(isStream(song)){
     media.pause(); media.removeAttribute("src"); media.load();
     startYt(song);
@@ -1788,7 +1835,7 @@ async function playSong(song){
   buildLyricsLines(song);
   refreshStemUi();
   updateIdle(); renderAll();
-  pendingChoices.get(song.id)?.askHost();
+  pendingChoices.get(song.id)?.provisional();
   ensureLyrics(song).then(() => analyseLocalAudio(song));
   if(!isStream(song)){
     try { await media.play(); } catch(e){ if(!isStream(song)) setStatus("Tap play to start: " + e.message); }
@@ -1800,13 +1847,14 @@ function playNext(){
   saveQueue(); renderQueue();
   const song = byId(nextId);
   if(song){ playSong(song); return; }
-  currentId = null; playingLocal = false; media.pause(); media.removeAttribute("src"); media.load();
+  currentId = null; playingLocal = false; waitingFor = null; showWaiting(null); media.pause(); media.removeAttribute("src"); media.load();
   stopYt(); $("braveBtn").classList.add("hidden");
   $("npTitle").textContent = ""; $("npArtist").textContent = "";
   lyricsLines = []; lastLineIdx = -2; updateLyrics(true); updateIdle();
 }
 function togglePlay(){
   if(!currentId){ playNext(); return; }
+  if(waitingFor) return;
   if(isStream(byId(currentId))){
     if(ytErrored){ startYt(byId(currentId)); }  // tap play = retry embed
     else ytCommand(ytPlaying ? "pause" : "play");
@@ -1828,7 +1876,7 @@ media.addEventListener("loadedmetadata", () => {
 });
 media.addEventListener("timeupdate", () => updateLyrics(false));
 function seekBy(delta){
-  const song = byId(currentId); if(!song) return;
+  const song = byId(currentId); if(!song || waitingFor) return;
   if(isStream(song)){
     const t = Math.max(0, currentTimeSec() + delta);
     if(ytFallback){ ytTime = t; ytFallbackStart = Date.now(); }
@@ -2379,6 +2427,7 @@ async function ensureYtSong(meta){
 async function queueYt(meta, playNow){
   const song = await ensureYtSong(meta);
   if(!song){ setYtStatus("That does not look like a YouTube video link."); return; }
+  hostDownload(song);
   if(playNow){ queue.unshift(song.id); saveQueue(); renderQueue(); openPlayer(); playNext(); }
   else {
     queue.push(song.id); saveQueue(); renderQueue(); maybeAutoPlay();
@@ -2386,7 +2435,6 @@ async function queueYt(meta, playNow){
     setYtStatus("Queued \"" + song.title + "\" (" + queue.length + " in queue).");
   }
   ensureLyrics(song);
-  hostDownload(song);
 }
 
 /* Search: optional Data API key -> host LAN proxy (Invidious/Piped) ->
@@ -2591,7 +2639,7 @@ window.addEventListener("message", e => {
 
 
 /* ---------- App updates (public GitHub repo, no token) ---------- */
-const APP_VERSION = "1.35", APP_VERSION_CODE = 36;
+const APP_VERSION = "1.36", APP_VERSION_CODE = 37;
 const UPDATE_REPO = "UK-BreadEnjoyer/freya-ktv";
 function cmpVer(a,b){ const pa=String(a).replace(/^v/,"").split(".").map(Number), pb=String(b).replace(/^v/,"").split(".").map(Number);
   for(let i=0;i<Math.max(pa.length,pb.length);i++){ const d=(pa[i]||0)-(pb[i]||0); if(d) return d; } return 0; }
@@ -2658,6 +2706,9 @@ $("updateLaterBtn").onclick = () => {
   queue = queue.filter(id => byId(id));
   renderAll(); refreshQr(); syncCatalogue();
   loadRoman();
+  const st = downloadSettings();
+  if(st.auto) for(const s of queue.map(byId))
+    if(isYt(s) && !s.streamOnly && videoStatus(s.youtubeId).state === "none") startDownload(s, st.quality);
   pollRequests();
   setTimeout(() => checkForUpdates(true), 1200);
   setInterval(() => checkForUpdates(true), 10 * 60 * 1000);
