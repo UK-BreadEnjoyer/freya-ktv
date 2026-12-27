@@ -20,11 +20,9 @@ android {
         applicationId "com.cameron.ktvhost"
         minSdk 24
         targetSdk 35
-        versionCode 32
-        versionName "1.32"
-        ndk {
-            abiFilters 'x86', 'x86_64', 'armeabi-v7a', 'arm64-v8a'
-        }
+        versionCode 35
+        versionName "1.34"
+        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
     }
 
     signingConfigs {
@@ -54,10 +52,16 @@ android {
     }
 }
 
-// No dependencies: framework WebView + ServerSocket only.
+// yt-dlp runs from the extracted native library folder.
+android.packagingOptions.jniLibs.useLegacyPackaging = true
 
 dependencies {
+    // On-device AI vocal separation (UVR MDX-Net ONNX model,
+    // downloaded in-app on first use, not bundled).
+    implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.20.0'
+    // YouTube downloads: yt-dlp + Python + QuickJS, and ffmpeg for merging.
     def youtubedlAndroid = "0.18.1"
     implementation "io.github.junkfood02.youtubedl-android:library:${youtubedlAndroid}"
     implementation "io.github.junkfood02.youtubedl-android:ffmpeg:${youtubedlAndroid}"
+    implementation "org.jetbrains.kotlin:kotlin-stdlib:1.9.24"
 }

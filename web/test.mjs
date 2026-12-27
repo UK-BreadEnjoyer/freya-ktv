@@ -183,7 +183,7 @@ assert.ok(html.includes("https://api.piped.private.coffee"),
           "proven search instance present"); n++;
 assert.ok(html.includes('"https://com.cameron.ktvhost"'),
           "embed loads from app-ID origin"); n++;
-assert.ok(html.includes('APP_VERSION = "1.32"'), "version label current"); n++;
+assert.ok(html.includes('APP_VERSION = "1.34"'), "version label current"); n++;
 const embedPage = readFileSync(join(here, "yt-embed.html"), "utf8");
 assert.ok(embedPage.includes('APP_ORIGIN'), "embed sets origin identity"); n++;
 assert.ok(!/attempt === 2[\\s\\S]{0,80}plainFallback/.test(embedPage),
@@ -236,9 +236,12 @@ assert.ok(html.includes("offsetModeBtn") && html.includes("__ktvBack"),
 assert.ok(html.includes("analyseLocalAudio") && html.includes("altTitle"),
           "local analysis + smart filename"); n++;
 
-// No download/rip machinery anywhere in the host page
-assert.ok(!/yt-dlp|youtube-dl|videoplayback|googlevideo/.test(html),
-          "no download/rip endpoints"); n++;
+// Downloads happen natively; the page only asks the bridge.
+assert.ok(html.includes("downloadVideo") && html.includes('id="qualityModal"') &&
+          html.includes('id="downloadsModal"'), "download settings + quality prompt"); n++;
+assert.ok(html.includes('media.crossOrigin = "anonymous"'), "saved video keeps WebAudio audible"); n++;
+assert.ok(mainJava.includes("/api/lyrics-choice") && mainJava.includes("serveVideo"),
+          "guest lyric choice + saved video server"); n++;
 
 
 // AI stem dial: cut 100% = singer removed, 0% = singer full, stems mode
