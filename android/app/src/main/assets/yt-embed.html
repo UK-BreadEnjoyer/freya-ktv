@@ -18,11 +18,16 @@
 "use strict";
 /* Official YouTube IFrame player. Streams only - nothing is downloaded.
    Reports time/state to the Freya KTV parent page and accepts commands.
-   Fallback chain (embed "unavailable" in WebView is often origin/referrer
-   or host related): IFrame API on youtube.com -> IFrame API on
-   youtube-nocookie.com -> plain embed iframe with referrerpolicy. */
+   In the app this page is served from https://com.cameron.ktvhost/ so
+   YouTube receives the app ID as Referer identity (error 153 otherwise).
+   Attempts: IFrame API on youtube.com -> youtube-nocookie.com -> report
+   the error. No plain-iframe guess after an API error: it showed
+   "This video is unavailable" while lyrics advanced on estimated time. */
 var videoId = new URLSearchParams(location.search).get("id") || "";
+var APP_ORIGIN = location.hostname === "com.cameron.ktvhost"
+  ? "https://com.cameron.ktvhost" : location.origin;
 var player = null, ready = false, lastState = -1, attempt = 0, fallback = false;
+var watchdog = null;
 
 function post(event, extra) {
   var msg = { type: "ktv-yt", event: event, videoId: videoId };
@@ -47,14 +52,27 @@ function plainFallback() {
   var host = attempt >= 2 ? "www.youtube.com" : "www.youtube-nocookie.com";
   document.getElementById("player").innerHTML =
     '<iframe src="https://' + host + "/embed/" + videoId +
-    '?autoplay=1&rel=0&playsinline=1" referrerpolicy="strict-origin-when-cross-origin" ' +
+    '?autoplay=1&rel=0&playsinline=1&origin=' + encodeURIComponent(APP_ORIGIN) +
+    '&widget_referrer=' + encodeURIComponent(APP_ORIGIN + "/") +
+    '" referrerpolicy="strict-origin-when-cross-origin" ' +
     'allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; ' +
     'picture-in-picture; web-share" allowfullscreen title="YouTube player"></iframe>';
   post("fallback", { playing: true });
 }
 function createPlayer(host) {
   attempt++;
+  var myAttempt = attempt;
   ready = false; lastState = -1;
+  clearTimeout(watchdog);
+  watchdog = setTimeout(function () {
+    if (ready || fallback || attempt !== myAttempt) return;
+    if (myAttempt === 1) {
+      try { player.destroy(); } catch (err) {}
+      createPlayer("https://www.youtube-nocookie.com");
+    } else {
+      post("error", { code: 153 });
+    }
+  }, 12000);
   document.getElementById("player").innerHTML = "";
   var div = document.createElement("div"); div.id = "ytapi";
   document.getElementById("player").appendChild(div);
@@ -63,12 +81,13 @@ function createPlayer(host) {
     host: host,
     playerVars: {
       autoplay: 1, controls: 1, rel: 0, playsinline: 1,
-      enablejsapi: 1, origin: location.origin,
-      widget_referrer: location.href
+      enablejsapi: 1, origin: APP_ORIGIN,
+      widget_referrer: APP_ORIGIN + "/"
     },
     events: {
       onReady: function () {
         ready = true;
+        clearTimeout(watchdog);
         try { player.playVideo(); } catch (e) {}
         snapshot("ready");
       },
@@ -78,12 +97,11 @@ function createPlayer(host) {
       },
       onError: function (e) {
         // 2 bad id, 5 HTML5 error, 100 not found/private,
-        // 101/150 embedding blocked, 153 referrer/origin config.
-        if (attempt === 1 && e.data !== 100) {
+        // 101/150 embedding blocked, 153 referrer/origin identity.
+        clearTimeout(watchdog);
+        if (attempt === 1 && e.data !== 100 && e.data !== 101 && e.data !== 150) {
           try { player.destroy(); } catch (err) {}
           createPlayer("https://www.youtube-nocookie.com");
-        } else if (attempt === 2 && e.data !== 100) {
-          plainFallback();
         } else {
           post("error", { code: e.data });
         }

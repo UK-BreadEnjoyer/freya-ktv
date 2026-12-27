@@ -174,6 +174,17 @@ for (const rel of ["../android/app/src/main/assets/guest.html", "yt-embed.html"]
   n++;
   console.log("syntax:", rel, "parses");
 }
+// Cameron bugs 27 Dec: search instances dead; embed "unavailable" (153).
+assert.ok(html.includes("https://api.piped.private.coffee"),
+          "proven search instance present"); n++;
+assert.ok(html.includes('"https://com.cameron.ktvhost"'),
+          "embed loads from app-ID origin"); n++;
+assert.ok(html.includes('APP_VERSION = "1.6"'), "version label current"); n++;
+const embedPage = readFileSync(join(here, "yt-embed.html"), "utf8");
+assert.ok(embedPage.includes('APP_ORIGIN'), "embed sets origin identity"); n++;
+assert.ok(!/attempt === 2[\\s\\S]{0,80}plainFallback/.test(embedPage),
+          "no plain-iframe guess after API error"); n++;
+
 // No download/rip machinery anywhere in the host page
 assert.ok(!/yt-dlp|youtube-dl|videoplayback|googlevideo/.test(html),
           "no download/rip endpoints"); n++;

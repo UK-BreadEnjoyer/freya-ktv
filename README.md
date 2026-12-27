@@ -67,3 +67,14 @@ launcher icon all densities + adaptive icon. APK:
 ~/workspace/your_files/freya-ktv-1.5.apk (versionCode 6). Note: icon PNGs
 are binary and cannot be pushed via the GitHub connector snapshot; they live
 in android/app/src/main/res/mipmap-*/ locally.
+
+## 1.6 — YouTube search + playback fix
+Search instances refreshed (api.piped.private.coffee first; old list was
+dead/bot-blocked). Embed page now loads from
+https://com.cameron.ktvhost/yt-embed.html, intercepted in MainActivity and
+served from assets, so YouTube gets the app ID as Referer identity
+(error 153 / "This video is unavailable" from file:// + 127.0.0.1 before).
+No plain-iframe guess after an IFrame API error, so lyrics no longer
+advance while nothing plays. In-app version label fixed (was stuck 1.4).
+APK: ~/workspace/your_files/freya-ktv-1.6.apk (versionCode 7), GitHub
+release v1.6. Phone check needed: search 肆無忌憚, play it.

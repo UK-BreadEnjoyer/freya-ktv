@@ -196,7 +196,7 @@ input[type=range]{accent-color:var(--orange);padding:0;border:none;background:tr
 </section>
 
 <section class="panel" id="updatePanel" aria-label="App updates">
-  <h2>App updates <small style="color:var(--muted)">v1.4</small></h2>
+  <h2>App updates <small style="color:var(--muted)">v1.6</small></h2>
   <p style="color:var(--muted)">Updates come from the public GitHub repo
   <b>UK-BreadEnjoyer/freya-ktv</b> — no token needed.</p>
   <div class="toolbar">
@@ -1405,13 +1405,18 @@ async function queueYt(meta, playNow){
 /* Search: optional Data API key -> host LAN proxy (Invidious/Piped) ->
    direct public instances. Paste-a-link always works. */
 const YT_INSTANCES = [
+  { kind:"piped", base:"https://api.piped.private.coffee" },
+  { kind:"piped", base:"https://pipedapi.ducks.party" },
+  { kind:"piped", base:"https://pipedapi.leptons.xyz" },
+  { kind:"piped", base:"https://pipedapi.drgns.space" },
+  { kind:"piped", base:"https://pipedapi.reallyaweso.me" },
+  { kind:"invidious", base:"https://yt.chocolatemoo53.com" },
+  { kind:"invidious", base:"https://yewtu.be" },
+  { kind:"invidious", base:"https://invidious.f5.si" },
   { kind:"invidious", base:"https://inv.nadeko.net" },
   { kind:"invidious", base:"https://invidious.nerdvpn.de" },
   { kind:"invidious", base:"https://invidious.jing.rocks" },
-  { kind:"invidious", base:"https://yt.artemislena.eu" },
-  { kind:"invidious", base:"https://invidious.privacyredirect.com" },
-  { kind:"piped", base:"https://pipedapi.kavin.rocks" },
-  { kind:"piped", base:"https://pipedapi.adminforge.de" }
+  { kind:"invidious", base:"https://yt.artemislena.eu" }
 ];
 function fetchJsonTimeout(url, ms){
   const ctrl = new AbortController();
@@ -1505,16 +1510,14 @@ $("ytSaveKeyBtn").onclick = () => {
   } catch(e){ setYtStatus("Could not save the key on this device."); }
 };
 
-/* Embed control: yt-embed.html (served by the LAN server in the app, so the
-   official IFrame player gets a real http origin) reports time/state and
-   accepts play/pause/seek/volume/rate commands via postMessage. */
+/* Embed control: yt-embed.html reports time/state and accepts
+   play/pause/seek/volume/rate commands via postMessage. In the app it is
+   loaded from https://com.cameron.ktvhost/yt-embed.html (intercepted by
+   MainActivity and served from assets) so YouTube gets the app ID as its
+   Referer identity; a file:// or 127.0.0.1 origin gets error 153 /
+   "This video is unavailable". On the web it is served alongside. */
 function ytEmbedUrl(videoId){
-  let base = location.origin;
-  if(bridge()){
-    let port = 8765;
-    try { port = (parseBridgeJson(bridge().getServerInfo()) || {}).port || 8765; } catch(e){}
-    base = "http://127.0.0.1:" + port;
-  }
+  const base = bridge() ? "https://com.cameron.ktvhost" : location.origin;
   return base + "/yt-embed.html?id=" + encodeURIComponent(videoId);
 }
 function ytCommand(cmd, value){
@@ -1579,6 +1582,7 @@ window.addEventListener("message", e => {
     playNext();            // mixed queue: next item may be a file or YouTube
   } else if(d.event === "error"){
     ytPlaying = false; ytErrored = true;
+    setIcon($("playPauseBtn"), "play");
     const blocked = d.code === 101 || d.code === 150;
     toast(blocked ? "That video does not allow embedding. Open in Brave, tap play to retry, or skip."
                   : "YouTube could not play that video (error " + d.code + "). Tap play to retry" +
@@ -1592,7 +1596,7 @@ window.addEventListener("message", e => {
 
 
 /* ---------- App updates (public GitHub repo, no token) ---------- */
-const APP_VERSION = "1.4", APP_VERSION_CODE = 5;
+const APP_VERSION = "1.6", APP_VERSION_CODE = 7;
 const UPDATE_REPO = "UK-BreadEnjoyer/freya-ktv";
 function cmpVer(a,b){ const pa=String(a).replace(/^v/,"").split(".").map(Number), pb=String(b).replace(/^v/,"").split(".").map(Number);
   for(let i=0;i<Math.max(pa.length,pb.length);i++){ const d=(pa[i]||0)-(pb[i]||0); if(d) return d; } return 0; }

@@ -16,6 +16,7 @@ import android.webkit.ValueCallback;
 import android.webkit.CookieManager;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -25,6 +26,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -73,8 +75,12 @@ import java.util.concurrent.TimeUnit;
  * Guest server (port 8765):
  *   GET  /              -> assets/guest.html
  *   GET  /yt-embed.html -> official YouTube IFrame embed page (stream only,
- *                          no downloading); served over http so the player
- *                          gets a real origin from the file:// host page
+ *                          no downloading). In the app the host page loads
+ *                          it from https://com.cameron.ktvhost/yt-embed.html,
+ *                          intercepted below and served from assets, so
+ *                          YouTube receives the app ID as Referer identity
+ *                          (its error 153 requirement) instead of a
+ *                          file:// or 127.0.0.1 origin it rejects.
  *   GET  /api/songs     -> catalogue JSON (default "[]")
  *   GET  /api/ytsearch?code=&q= -> YouTube search metadata via public
  *                          Invidious/Piped instances (no API key needed);
@@ -88,6 +94,9 @@ public class MainActivity extends Activity {
 
     private static final int PORT = 8765;
     private static final int FILE_CHOOSER_REQUEST = 1001;
+    // YouTube embed identity: https:// + Android application ID, per
+    // YouTube's Required Minimum Functionality (Referer identification).
+    private static final String EMBED_HOST = "com.cameron.ktvhost";
 
     private WebView webView;
     private ValueCallback<Uri[]> filePathCallback;
@@ -133,6 +142,25 @@ public class MainActivity extends Activity {
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
+            public WebResourceResponse shouldInterceptRequest(
+                    WebView view, WebResourceRequest request) {
+                Uri url = request.getUrl();
+                if ("https".equals(url.getScheme())
+                        && EMBED_HOST.equals(url.getHost())
+                        && "/yt-embed.html".equals(url.getPath())) {
+                    Map<String, String> headers = new HashMap<>();
+                    headers.put("Cache-Control", "no-store");
+                    headers.put("Referrer-Policy",
+                            "strict-origin-when-cross-origin");
+                    return new WebResourceResponse(
+                            "text/html", "utf-8", 200, "OK", headers,
+                            new ByteArrayInputStream(readAsset("yt-embed.html")
+                                    .getBytes(StandardCharsets.UTF_8)));
+                }
+                return super.shouldInterceptRequest(view, request);
+            }
+
+            @Override
             public boolean shouldOverrideUrlLoading(WebView view,
                                                     WebResourceRequest request) {
                 Uri url = request.getUrl();
@@ -144,7 +172,8 @@ public class MainActivity extends Activity {
                 }
                 if (("http".equals(scheme) || "https".equals(scheme))
                         && ("127.0.0.1".equals(url.getHost())
-                            || "localhost".equals(url.getHost()))) {
+                            || "localhost".equals(url.getHost())
+                            || EMBED_HOST.equals(url.getHost()))) {
                     return false;
                 }
                 // External links (e.g. youtube.com) open in Brave/browser,
@@ -579,14 +608,21 @@ public class MainActivity extends Activity {
     // Metadata only, via public Invidious/Piped instances - no API key and
     // no downloading. Playback is always the official YouTube embed.
 
+    // Public instances die/bot-block often; race a spread, proven one first
+    // (api.piped.private.coffee returned 肆無忌憚 results 27 Dec 2026).
     private static final String[][] YT_INSTANCES = {
+            {"piped", "https://api.piped.private.coffee"},
+            {"piped", "https://pipedapi.ducks.party"},
+            {"piped", "https://pipedapi.leptons.xyz"},
+            {"piped", "https://pipedapi.drgns.space"},
+            {"piped", "https://pipedapi.reallyaweso.me"},
+            {"invidious", "https://yt.chocolatemoo53.com"},
+            {"invidious", "https://yewtu.be"},
+            {"invidious", "https://invidious.f5.si"},
             {"invidious", "https://inv.nadeko.net"},
             {"invidious", "https://invidious.nerdvpn.de"},
             {"invidious", "https://invidious.jing.rocks"},
             {"invidious", "https://yt.artemislena.eu"},
-            {"invidious", "https://invidious.privacyredirect.com"},
-            {"piped", "https://pipedapi.kavin.rocks"},
-            {"piped", "https://pipedapi.adminforge.de"},
     };
 
     private void handleYtSearch(Socket client, String query) throws IOException {
@@ -747,7 +783,7 @@ public class MainActivity extends Activity {
             conn = (HttpURLConnection) new URL(url).openConnection();
             conn.setConnectTimeout(6000);
             conn.setReadTimeout(8000);
-            conn.setRequestProperty("User-Agent", "FreyaKTV/1.4");
+            conn.setRequestProperty("User-Agent", "FreyaKTV/1.6");
             conn.setRequestProperty("Accept", "application/json");
             if (conn.getResponseCode() != 200) {
                 return null;
