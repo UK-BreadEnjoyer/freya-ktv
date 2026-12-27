@@ -148,3 +148,12 @@ real track/artist names. Word-by-word only for local files (streamed
 = line-by-line). Local analysis: mid-channel vocal bandpass envelope
 finds singing start (sets offset) and onset markers per character.
 Heuristic — phone check needed. versionCode 20, release v1.19.
+
+## 1.32 — AI vocal separation (local songs)
+UVR MDX-Net (Kim Vocal 2 fp16 ONNX, 33 MB) downloaded once in player
+settings (SHA-256 verified), then offline. Native ONNX Runtime
+separates uploaded/watched-folder songs chunked on-device; vocal +
+instrumental stems cached per song (WAV, ~10 MB/min each). Vocal cut
+dial = separated singer level. Centre-channel fallback without stems.
+YouTube streams unchanged (no audio access). APK now ~32 MB (ONNX
+Runtime arm64 + armv7). versionCode 33, release v1.32.
