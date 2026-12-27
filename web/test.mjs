@@ -21,14 +21,14 @@ vm.runInNewContext(
   pure + "\n;Object.assign(this.__api, {parseLRC, parseFilename, detectLanguage," +
   "pickConfidentLyrics, spreadPlainLyrics, lyricsToLines, romanizeLine, romanizeKorean, fmtTime," +
   "isValidVideoId, parseYouTubeId, cleanYouTubeTitle, parseYouTubeTitle, isPlaceholderYtTitle, parseOEmbed, ytEmbedFallbackUrl," +
-  "normalizeYtResults, lyricsIndexAt, stemDialGains, stemButtonLabel});",
+  "normalizeYtResults, lyricsIndexAt, stemDialGains, stemButtonLabel, applyMetaEdit, lyricsSearchCombos, recordHistory, historyList});",
   { __api: api, URL }
 );
 const { parseLRC, parseFilename, detectLanguage, pickConfidentLyrics,
         spreadPlainLyrics, romanizeLine, romanizeKorean, isValidVideoId,
         parseYouTubeId, cleanYouTubeTitle, parseYouTubeTitle, isPlaceholderYtTitle,
         parseOEmbed, ytEmbedFallbackUrl, normalizeYtResults, lyricsIndexAt,
-        stemDialGains, stemButtonLabel } = api;
+        stemDialGains, stemButtonLabel, applyMetaEdit, lyricsSearchCombos, recordHistory, historyList } = api;
 let n = 0;
 const eq = (a, b, msg) => { assert.deepStrictEqual(JSON.parse(JSON.stringify(a)), b, msg); n++; };
 
@@ -183,7 +183,7 @@ assert.ok(html.includes("https://api.piped.private.coffee"),
           "proven search instance present"); n++;
 assert.ok(html.includes('"https://com.cameron.ktvhost"'),
           "embed loads from app-ID origin"); n++;
-assert.ok(html.includes('APP_VERSION = "1.36"'), "version label current"); n++;
+assert.ok(html.includes('APP_VERSION = "1.38"'), "version label current"); n++;
 const embedPage = readFileSync(join(here, "yt-embed.html"), "utf8");
 assert.ok(embedPage.includes('APP_ORIGIN'), "embed sets origin identity"); n++;
 assert.ok(!/attempt === 2[\\s\\S]{0,80}plainFallback/.test(embedPage),
@@ -236,12 +236,9 @@ assert.ok(html.includes("offsetModeBtn") && html.includes("__ktvBack"),
 assert.ok(html.includes("analyseLocalAudio") && html.includes("altTitle"),
           "local analysis + smart filename"); n++;
 
-// Downloads happen natively; the page only asks the bridge.
-assert.ok(html.includes("downloadVideo") && html.includes('id="qualityModal"') &&
-          html.includes('id="downloadsModal"'), "download settings + quality prompt"); n++;
-assert.ok(html.includes('media.crossOrigin = "anonymous"'), "saved video keeps WebAudio audible"); n++;
-assert.ok(mainJava.includes("/api/lyrics-choice") && mainJava.includes("serveVideo"),
-          "guest lyric choice + saved video server"); n++;
+// No download/rip machinery anywhere in the host page
+assert.ok(!/yt-dlp|youtube-dl|videoplayback|googlevideo/.test(html),
+          "no download/rip endpoints"); n++;
 
 
 // AI stem dial: cut 100% = singer removed, 0% = singer full, stems mode
@@ -256,4 +253,35 @@ eq(stemButtonLabel("downloading:42", "none"), "Downloading AI model 42%");
 eq(stemButtonLabel("ready", "none"), "Separate vocals (AI)");
 eq(stemButtonLabel("ready", "processing:57"), "Separating vocals 57%");
 eq(stemButtonLabel("ready", "ready"), "AI vocals ready");
+
+// Edit name/artist + lyrics search fields (1.37)
+const metaSong = {title:"Wrong", artist:"", altTitle:"Alt", altArtist:"AltA", lyricsChecked:true};
+assert.ok(applyMetaEdit(metaSong, "薛之謙 Joker Xue", "肆無忌憚") === true, "meta edit changed"); n++;
+eq([metaSong.artist, metaSong.title, metaSong.metaManual, metaSong.altTitle, metaSong.lyricsChecked],
+   ["薛之謙 Joker Xue", "肆無忌憚", true, "", false]);
+assert.ok(applyMetaEdit(metaSong, "薛之謙 Joker Xue", "肆無忌憚") === false, "meta edit unchanged"); n++;
+assert.ok(applyMetaEdit(metaSong, "X", "  ") === false && metaSong.title === "肆無忌憚", "empty title rejected"); n++;
+eq(lyricsSearchCombos(metaSong, true),
+   [["肆無忌憚","薛之謙 Joker Xue"],["肆無忌憚","Joker Xue"]]);
+eq(lyricsSearchCombos({title:"T",artist:"A",altTitle:"T2",altArtist:"A2"}, false),
+   [["T","A"],["T2","A2"],["T",""],["T2",""]]);
+assert.ok(html.includes('id="editMetaModal"') && html.includes('id="editArtist"') &&
+          html.includes('id="chooserArtist"') && html.includes('id="chooserTitle"') &&
+          html.includes('id="lyricsArtist"') && html.includes('id="lyricsSongTitle"') &&
+          html.includes('data-act="edit"') && html.includes('id="editMetaBtn"'),
+          "edit + lyrics search fields present"); n++;
+assert.ok(html.includes("if(!song.metaManual)"), "manual edit not overwritten by LRCLIB"); n++;
 console.log(n + " assertions passed");
+
+// Recently-played history: schema, increment, sort, bad id ignored
+let hist = {};
+hist = recordHistory(hist, "erjIy7CjLI0", "Joker Xue - Song", "2026-12-27T22:35:00.000Z");
+eq(hist, { erjIy7CjLI0: { url: "https://www.youtube.com/watch?v=erjIy7CjLI0",
+  title: "Joker Xue - Song", playCount: 1, lastPlayed: "2026-12-27T22:35:00.000Z" } });
+hist = recordHistory(hist, "erjIy7CjLI0", "Joker Xue - Song", "2026-12-27T23:00:00.000Z");
+eq(hist.erjIy7CjLI0.playCount, 2);
+eq(hist.erjIy7CjLI0.lastPlayed, "2026-12-27T23:00:00.000Z");
+hist = recordHistory(hist, "dQw4w9WgXcQ", "Other", "2026-12-27T22:40:00.000Z");
+eq(historyList(hist).map(e => e.videoId), ["erjIy7CjLI0", "dQw4w9WgXcQ"]);
+eq(Object.keys(recordHistory(hist, "short", "x", "2026-12-27T23:00:00.000Z")).length, 2);
+console.log("history: " + n + " assertions so far");
