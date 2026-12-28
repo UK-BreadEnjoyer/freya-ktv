@@ -21,14 +21,14 @@ vm.runInNewContext(
   pure + "\n;Object.assign(this.__api, {parseLRC, parseFilename, detectLanguage," +
   "pickConfidentLyrics, spreadPlainLyrics, lyricsToLines, romanizeLine, romanizeKorean, fmtTime," +
   "isValidVideoId, parseYouTubeId, cleanYouTubeTitle, parseYouTubeTitle, isPlaceholderYtTitle, parseOEmbed, ytEmbedFallbackUrl," +
-  "normalizeYtResults, lyricsIndexAt, stemDialGains, vocalGains, stemButtonLabel, applyMetaEdit, lyricsSearchCombos, shouldRetryLyrics, recordHistory, historyList, mergeHistory, companionStatus});",
+  "normalizeYtResults, lyricsIndexAt, stemDialGains, vocalGains, stemButtonLabel, applyMetaEdit, lyricsSearchCombos, shouldRetryLyrics, recordHistory, historyList, mergeHistory, companionStatus, estimateLyricSync, stemCacheEvictions, popularArtists, stemKeyFor, OFFSET_STEP_MS, STEM_CACHE_CAP_BYTES});",
   { __api: api, URL }
 );
 const { parseLRC, parseFilename, detectLanguage, pickConfidentLyrics,
         spreadPlainLyrics, romanizeLine, romanizeKorean, isValidVideoId,
         parseYouTubeId, cleanYouTubeTitle, parseYouTubeTitle, isPlaceholderYtTitle,
         parseOEmbed, ytEmbedFallbackUrl, normalizeYtResults, lyricsIndexAt,
-        stemDialGains, vocalGains, stemButtonLabel, applyMetaEdit, lyricsSearchCombos, shouldRetryLyrics, recordHistory, historyList, mergeHistory, companionStatus } = api;
+        stemDialGains, vocalGains, stemButtonLabel, applyMetaEdit, lyricsSearchCombos, shouldRetryLyrics, recordHistory, historyList, mergeHistory, companionStatus, estimateLyricSync, stemCacheEvictions, popularArtists, stemKeyFor, OFFSET_STEP_MS, STEM_CACHE_CAP_BYTES } = api;
 let n = 0;
 const eq = (a, b, msg) => { assert.deepStrictEqual(JSON.parse(JSON.stringify(a)), b, msg); n++; };
 
@@ -183,7 +183,7 @@ assert.ok(html.includes("https://api.piped.private.coffee"),
           "proven search instance present"); n++;
 assert.ok(html.includes('"https://com.cameron.ktvhost"'),
           "embed loads from app-ID origin"); n++;
-assert.ok(html.includes('APP_VERSION = "1.42"'), "version label current"); n++;
+assert.ok(html.includes('APP_VERSION = "1.43"'), "version label current"); n++;
 const embedPage = readFileSync(join(here, "yt-embed.html"), "utf8");
 assert.ok(embedPage.includes('APP_ORIGIN'), "embed sets origin identity"); n++;
 assert.ok(!/attempt === 2[\\s\\S]{0,80}plainFallback/.test(embedPage),
@@ -374,3 +374,67 @@ eq(vocalGains(0.85, false, true, true).vocalGain, 0);
 eq(vocalGains(0.85, false, false, true), {mode:"centre", vocalGain:0, instGain:0, dry:0, wet:0.9});
 eq(vocalGains(0.85, false, false, false), {mode:"centre", vocalGain:0, instGain:0, dry:1, wet:0});
 console.log("lyrics regression: " + n + " assertions total");
+
+
+// --- 1.43 overnight batch ---
+// Lyrics auto-sync estimator: synthetic vocal envelope, singing
+// starts 12s after LRC says (long intro) => offset ~= -12.
+function synthEnv(lines, offsetSec, scale, dur){
+  const hop=0.02, env=new Array(Math.ceil(dur/hop)).fill(0.02);
+  for(let i=0;i<lines.length;i++){
+    const start=(lines[i].time-offsetSec)/(scale||1);
+    const end=start+3.2;
+    for(let t=start;t<end;t+=hop){
+      const idx=Math.floor(t/hop);
+      if(idx>=0&&idx<env.length) env[idx]=0.8+0.2*Math.sin(t*7);
+    }
+  }
+  return env;
+}
+const syncLines=Array.from({length:24},(_,i)=>({time:10+i*5,text:"line"+i}));
+let est=estimateLyricSync(synthEnv(syncLines,-12,1,160),0.02,syncLines);
+assert.ok(est && Math.abs(est.offsetSec-(-12))<0.6, "intro offset -12, got "+JSON.stringify(est)); n++;
+est=estimateLyricSync(synthEnv(syncLines,1.2,1,160),0.02,syncLines);
+assert.ok(est && Math.abs(est.offsetSec-1.2)<0.6, "small offset +1.2, got "+JSON.stringify(est)); n++;
+est=estimateLyricSync(synthEnv(syncLines,0,1,160),0.02,syncLines);
+assert.ok(est && Math.abs(est.offsetSec)<0.6, "already synced ~0, got "+JSON.stringify(est)); n++;
+// Drift: audio 1% slow (scale 1.01 in lyric-time convention)
+const driftLines=Array.from({length:40},(_,i)=>({time:10+i*6,text:"l"+i}));
+est=estimateLyricSync(synthEnv(driftLines,-5,1.01,280),0.02,driftLines);
+assert.ok(est && Math.abs(est.offsetSec-(-5))<1.2, "drift offset, got "+JSON.stringify(est)); n++;
+assert.ok(est && est.scale>1.002 && est.scale<1.02, "drift scale ~1.01, got "+JSON.stringify(est)); n++;
+eq(estimateLyricSync(new Array(500).fill(0),0.02,syncLines), null, "silence: no estimate");
+eq(estimateLyricSync(synthEnv(syncLines,0,1,160),0.02,syncLines.slice(0,2)), null, "too few lines");
+// Auto-separate cache eviction LRU + keep queued/playing
+eq(stemCacheEvictions([{key:"a",bytes:300,lastUsed:1},{key:"b",bytes:300,lastUsed:2},
+  {key:"c",bytes:300,lastUsed:3}],650,["a"]), ["b"], "evict LRU, keep queued");
+eq(stemCacheEvictions([{key:"a",bytes:100,lastUsed:1}],500,[]), [], "under cap: keep all");
+assert.ok(STEM_CACHE_CAP_BYTES===500*1024*1024); n++;
+assert.ok(html.includes("autoSeparate(s)"), "queue triggers auto-separate"); n++;
+assert.ok(html.includes("stemPrune"), "stem cache prune wired"); n++;
+// Stem key stable per file, differs by size
+eq(stemKeyFor({fileName:"a.mp3",blob:{size:10},duration:200}),
+   stemKeyFor({fileName:"a.mp3",blob:{size:10},duration:200}));
+assert.ok(stemKeyFor({fileName:"a.mp3",blob:{size:10}}) !==
+          stemKeyFor({fileName:"a.mp3",blob:{size:11}})); n++;
+// Offset fine step + line starts here + no scroll fine-tune
+eq(OFFSET_STEP_MS, 100);
+assert.ok(html.includes('id="offsetDown" type="button">-0.1s'), "0.1s fine tune"); n++;
+assert.ok(html.includes(">Line starts here</button>"), "line starts here prominent"); n++;
+assert.ok(!html.includes("offsetMode = !offsetMode"), "scroll fine-tune mode removed"); n++;
+assert.ok(!html.includes("dy * 30"), "drag offset scrub removed"); n++;
+// Button states: no rectangular outline, active glow distinct
+assert.ok(html.includes("button:focus{outline:none}"), "no focus box outline"); n++;
+assert.ok(!html.includes("outline:3px solid var(--orange)"), "no orange focus rectangle"); n++;
+assert.ok(html.includes(".icon-btn.active{color:#140a00;background:var(--orange)"),
+  "active toggle filled orange glow"); n++;
+assert.ok(html.includes(".centre-btn:focus,.centre-btn:focus-visible{outline:none"),
+  "centre play/pause no box outline"); n++;
+// Browse grid / artists / language
+eq(popularArtists([{artist:"Jay Chou",playCount:3},{artist:"Jay Chou",playCount:2},
+  {artist:"Joker Xue",playCount:9},{artist:"",playCount:99}],2).map(a=>a.artist),
+  ["Joker Xue","Jay Chou"], "popular artists by plays");
+assert.ok(html.includes('id="browseGrid"') && html.includes('id="artistGrid"'),
+  "browse + artist grids present"); n++;
+assert.ok(html.includes("renderBrowse()"), "browse grid rendered"); n++;
+console.log("overnight 1.43: " + n + " assertions total");
