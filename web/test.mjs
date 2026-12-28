@@ -21,14 +21,14 @@ vm.runInNewContext(
   pure + "\n;Object.assign(this.__api, {parseLRC, parseFilename, detectLanguage," +
   "pickConfidentLyrics, spreadPlainLyrics, lyricsToLines, romanizeLine, romanizeKorean, fmtTime," +
   "isValidVideoId, parseYouTubeId, cleanYouTubeTitle, parseYouTubeTitle, isPlaceholderYtTitle, parseOEmbed, ytEmbedFallbackUrl," +
-  "normalizeYtResults, lyricsIndexAt, stemButtonLabel, lyricUnits, lineRomanLanguage, buttonVisibility, wordTimingPlan, countdownState, stemFileNames, orderStemQueue, stepPercent, vocalGainsFromPercent, audioRouting, micTogglePercent, applyMetaEdit, lyricsSearchCombos, shouldRetryLyrics, recordHistory, historyList, mergeHistory, companionStatus, estimateLyricSync, stemCacheEvictions, popularArtists, stemKeyFor, ktvLineState, sweepProgress, stemWatchdogStuck, queueStemPriority, OFFSET_STEP_MS, STEM_CACHE_CAP_BYTES});",
+  "normalizeYtResults, lyricsIndexAt, stemButtonLabel, lyricUnits, lineRomanLanguage, buttonVisibility, wordTimingPlan, countdownState, stemFileNames, orderStemQueue, stepPercent, vocalGainsFromPercent, audioRouting, micTogglePercent, applyMetaEdit, lyricsSearchCombos, shouldRetryLyrics, recordHistory, historyList, mergeHistory, companionStatus, estimateLyricSync, stemCacheEvictions, popularArtists, stemKeyFor, ktvLineState, sweepProgress, stemWatchdogStuck, queueStemPriority, tileTheme, tileIcon, nextFocusIndex, isTvMode, mediaKeyAction, OFFSET_STEP_MS, STEM_CACHE_CAP_BYTES});",
   { __api: api, URL }
 );
 const { parseLRC, parseFilename, detectLanguage, pickConfidentLyrics,
         spreadPlainLyrics, romanizeLine, romanizeKorean, isValidVideoId,
         parseYouTubeId, cleanYouTubeTitle, parseYouTubeTitle, isPlaceholderYtTitle,
         parseOEmbed, ytEmbedFallbackUrl, normalizeYtResults, lyricsIndexAt,
-        stemButtonLabel, lyricUnits, lineRomanLanguage, buttonVisibility, wordTimingPlan, countdownState, stemFileNames, orderStemQueue, stepPercent, vocalGainsFromPercent, audioRouting, micTogglePercent, applyMetaEdit, lyricsSearchCombos, shouldRetryLyrics, recordHistory, historyList, mergeHistory, companionStatus, estimateLyricSync, stemCacheEvictions, popularArtists, stemKeyFor, ktvLineState, sweepProgress, stemWatchdogStuck, queueStemPriority, OFFSET_STEP_MS, STEM_CACHE_CAP_BYTES } = api;
+        stemButtonLabel, lyricUnits, lineRomanLanguage, buttonVisibility, wordTimingPlan, countdownState, stemFileNames, orderStemQueue, stepPercent, vocalGainsFromPercent, audioRouting, micTogglePercent, applyMetaEdit, lyricsSearchCombos, shouldRetryLyrics, recordHistory, historyList, mergeHistory, companionStatus, estimateLyricSync, stemCacheEvictions, popularArtists, stemKeyFor, ktvLineState, sweepProgress, stemWatchdogStuck, queueStemPriority, tileTheme, tileIcon, nextFocusIndex, isTvMode, mediaKeyAction, OFFSET_STEP_MS, STEM_CACHE_CAP_BYTES } = api;
 let n = 0;
 const eq = (a, b, msg) => { assert.deepStrictEqual(JSON.parse(JSON.stringify(a)), b, msg); n++; };
 
@@ -183,7 +183,7 @@ assert.ok(html.includes("https://api.piped.private.coffee"),
           "proven search instance present"); n++;
 assert.ok(html.includes('"https://com.cameron.ktvhost"'),
           "embed loads from app-ID origin"); n++;
-assert.ok(html.includes('APP_VERSION = "1.48"'), "version label current"); n++;
+assert.ok(html.includes('APP_VERSION = "1.49"'), "version label current"); n++;
 const embedPage = readFileSync(join(here, "yt-embed.html"), "utf8");
 assert.ok(embedPage.includes('APP_ORIGIN'), "embed sets origin identity"); n++;
 assert.ok(!/attempt === 2[\\s\\S]{0,80}plainFallback/.test(embedPage),
@@ -680,3 +680,45 @@ assert.ok(html.includes('id="lineLeft"') && html.includes('id="lineRight"'),
 assert.ok(html.includes("transition:opacity 1.1s"),
   "slower next-line animation"); n++;
 console.log("1.47 batch: " + n + " assertions total");
+
+// 1.49 TV + colourful tiles + polish
+eq(tileTheme("All",0),"rose"); eq(tileTheme("Mandarin",9),"green");
+eq(tileTheme("Cantonese",0),"teal"); eq(tileIcon("All"),"music");
+eq(tileIcon("__artists"),"users"); eq(tileIcon("Japanese"),"globe");
+const grid=[{x:0,y:0,w:100,h:80},{x:120,y:0,w:100,h:80},{x:240,y:0,w:100,h:80},
+            {x:0,y:100,w:100,h:80},{x:120,y:100,w:100,h:80},{x:240,y:100,w:100,h:80}];
+eq(nextFocusIndex(grid,0,"right"),1); eq(nextFocusIndex(grid,1,"down"),4);
+eq(nextFocusIndex(grid,4,"left"),3); eq(nextFocusIndex(grid,4,"up"),1);
+eq(nextFocusIndex(grid,2,"right"),-1); eq(nextFocusIndex(grid,-1,"right"),0);
+eq(nextFocusIndex([],0,"right"),-1);
+eq(isTvMode(true,800,480,5),true); eq(isTvMode(false,1920,1080,0),true);
+eq(isTvMode(false,1920,1080,10),false); eq(isTvMode(false,800,1280,0),false);
+eq(mediaKeyAction("MediaPlayPause"),"toggle");
+eq(mediaKeyAction("MediaTrackNext"),"next"); eq(mediaKeyAction("x"),"");
+assert.ok(html.includes("browse-tile tile-") && html.includes("tile-label"),
+  "colourful browse tiles wired"); n++;
+assert.ok(html.includes('data-label="Queue"') && html.includes('data-label="Settings"'),
+  "labels under player icons"); n++;
+assert.ok(html.includes("__ktvRemoteKey") && html.includes("__ktvMediaKey"),
+  "remote + media key handlers"); n++;
+assert.ok(html.includes("body.tv-mode"), "TV scale styles"); n++;
+const manifest = readFileSync(join(here,
+  "../android/app/src/main/AndroidManifest.xml"), "utf8");
+assert.ok(manifest.includes("LEANBACK_LAUNCHER"), "leanback launcher"); n++;
+assert.ok(manifest.includes('android.software.leanback" android:required="false"'),
+  "leanback optional"); n++;
+assert.ok(manifest.includes('android.hardware.touchscreen" android:required="false"'),
+  "touchscreen optional"); n++;
+assert.ok(manifest.includes("@drawable/tv_banner"), "TV banner"); n++;
+const mainJava149 = readFileSync(join(here,
+  "../android/app/src/main/java/com/cameron/ktvhost/MainActivity.java"), "utf8");
+assert.ok(mainJava149.includes("KEYCODE_DPAD_CENTER") &&
+  mainJava149.includes("__ktvRemoteKey"), "native D-pad forwarding"); n++;
+assert.ok(mainJava149.includes("KEYCODE_MEDIA_PLAY_PAUSE") &&
+  mainJava149.includes("__ktvMediaKey"), "native media keys"); n++;
+assert.ok(mainJava149.includes("canRequestPackageInstalls") &&
+  mainJava149.includes("ACTION_MANAGE_UNKNOWN_APP_SOURCES"),
+  "update install permission route"); n++;
+assert.ok(mainJava149.includes("UI_MODE_TYPE_TELEVISION"), "TV detection bridge"); n++;
+assert.ok(mainJava149.includes("FLAG_KEEP_SCREEN_ON"), "keep screen on"); n++;
+console.log("1.49 batch: " + n + " assertions total");
