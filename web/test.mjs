@@ -21,14 +21,14 @@ vm.runInNewContext(
   pure + "\n;Object.assign(this.__api, {parseLRC, parseFilename, detectLanguage," +
   "pickConfidentLyrics, spreadPlainLyrics, lyricsToLines, romanizeLine, romanizeKorean, fmtTime," +
   "isValidVideoId, parseYouTubeId, cleanYouTubeTitle, parseYouTubeTitle, isPlaceholderYtTitle, parseOEmbed, ytEmbedFallbackUrl," +
-  "normalizeYtResults, lyricsIndexAt, stemDialGains, stemButtonLabel, applyMetaEdit, lyricsSearchCombos, recordHistory, historyList, mergeHistory, companionStatus});",
+  "normalizeYtResults, lyricsIndexAt, stemDialGains, stemButtonLabel, applyMetaEdit, lyricsSearchCombos, shouldRetryLyrics, recordHistory, historyList, mergeHistory, companionStatus});",
   { __api: api, URL }
 );
 const { parseLRC, parseFilename, detectLanguage, pickConfidentLyrics,
         spreadPlainLyrics, romanizeLine, romanizeKorean, isValidVideoId,
         parseYouTubeId, cleanYouTubeTitle, parseYouTubeTitle, isPlaceholderYtTitle,
         parseOEmbed, ytEmbedFallbackUrl, normalizeYtResults, lyricsIndexAt,
-        stemDialGains, stemButtonLabel, applyMetaEdit, lyricsSearchCombos, recordHistory, historyList, mergeHistory, companionStatus } = api;
+        stemDialGains, stemButtonLabel, applyMetaEdit, lyricsSearchCombos, shouldRetryLyrics, recordHistory, historyList, mergeHistory, companionStatus } = api;
 let n = 0;
 const eq = (a, b, msg) => { assert.deepStrictEqual(JSON.parse(JSON.stringify(a)), b, msg); n++; };
 
@@ -183,7 +183,7 @@ assert.ok(html.includes("https://api.piped.private.coffee"),
           "proven search instance present"); n++;
 assert.ok(html.includes('"https://com.cameron.ktvhost"'),
           "embed loads from app-ID origin"); n++;
-assert.ok(html.includes('APP_VERSION = "1.40"'), "version label current"); n++;
+assert.ok(html.includes('APP_VERSION = "1.41"'), "version label current"); n++;
 const embedPage = readFileSync(join(here, "yt-embed.html"), "utf8");
 assert.ok(embedPage.includes('APP_ORIGIN'), "embed sets origin identity"); n++;
 assert.ok(!/attempt === 2[\\s\\S]{0,80}plainFallback/.test(embedPage),
@@ -266,7 +266,7 @@ eq(lyricsSearchCombos(metaSong, true),
 eq(lyricsSearchCombos({title:"T",artist:"A",altTitle:"T2",altArtist:"A2"}, false),
    [["T","A"],["T2","A2"],["T",""],["T2",""]]);
 assert.ok(html.includes('id="editMetaModal"') && html.includes('id="editArtist"') &&
-          html.includes('id="chooserArtist"') && html.includes('id="chooserTitle"') &&
+          html.includes('id="chooserArtist"') && html.includes('id="chooserSongTitle"') &&
           html.includes('id="lyricsArtist"') && html.includes('id="lyricsSongTitle"') &&
           html.includes('data-act="edit"') && html.includes('id="editMetaBtn"'),
           "edit + lyrics search fields present"); n++;
@@ -322,3 +322,29 @@ eq(companionStatus(null, [], false, 0, 0, "t"),
 assert.ok(html.includes("syncCompanion") && html.includes("companionBtn"),
   "companion sync wired"); n++;
 console.log("companion: " + n + " assertions total");
+
+// Lyrics regression (28 Dec: "lyrics dont seem to work anymore", manual
+// search UI never appeared): duplicate chooserTitle id, stuck
+// lyricsChecked with no lyrics, back button orphaning chooser promise,
+// manual no-result/error path showing nothing.
+const ids = [...html.matchAll(/ id="([A-Za-z][\w-]*)"/g)].map(m => m[1]);
+const dupIds = ids.filter((v,i) => ids.indexOf(v) !== i);
+eq(dupIds, [], "no duplicate element ids (chooserTitle bug)");
+assert.ok(html.includes('$("chooserSongTitle").value = song.title'),
+  "chooser song-name field prefilled"); n++;
+assert.ok(html.includes('applyMetaEdit(song, $("chooserArtist").value, $("chooserSongTitle").value)'),
+  "chooser search uses typed song name"); n++;
+assert.ok(html.includes('if($("chooserModal").classList.contains("open")){ closeChooser(null);'),
+  "back button resolves chooser promise"); n++;
+assert.ok(html.includes("ensureLyrics(s, true, true, true)"),
+  "manual fetch shows search UI on no-result/error"); n++;
+const NOW = 1798400000000;
+eq(shouldRetryLyrics({ lyrics:"", lyricsChecked:true }, NOW, false), true,
+   "checked-but-no-lyrics song retries (stuck flag)");
+eq(shouldRetryLyrics({ lyrics:"", lyricsChecked:true, lyricsTryAt:NOW-60000 }, NOW, false), false,
+   "recent attempt throttled (LRCLIB 429)");
+eq(shouldRetryLyrics({ lyrics:"", lyricsChecked:true, lyricsTryAt:NOW-11*60000 }, NOW, false), true,
+   "old attempt retries");
+eq(shouldRetryLyrics({ lyrics:"[00:01]hi" }, NOW, false), false, "has lyrics: no refetch");
+eq(shouldRetryLyrics({ lyrics:"[00:01]hi" }, NOW, true), true, "force refetches");
+console.log("lyrics regression: " + n + " assertions total");
