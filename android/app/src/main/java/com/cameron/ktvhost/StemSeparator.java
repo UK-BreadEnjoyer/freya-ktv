@@ -21,7 +21,12 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import ai.onnxruntime.OnnxTensor;
 import ai.onnxruntime.OrtEnvironment;
@@ -96,6 +101,57 @@ final class StemSeparator {
             return "downloading:" + modelPercent;
         }
         return modelState;
+    }
+
+    /**
+     * Cap the stem cache: delete oldest stem pairs (LRU by file
+     * mtime) until under capBytes, never touching keepKeys
+     * (playing/queued songs) or the song being separated.
+     */
+    void prune(String keepCsv, long capBytes) {
+        new Thread(() -> {
+            try {
+                File dir = new File(ctx.getFilesDir(), "stems");
+                File[] files = dir.listFiles();
+                if (files == null) return;
+                Set<String> keep = new HashSet<>();
+                if (keepCsv != null) {
+                    for (String k : keepCsv.split(",")) {
+                        if (!k.trim().isEmpty()) keep.add(sanitize(k.trim()));
+                    }
+                }
+                if (busySongId != null) keep.add(sanitize(busySongId));
+                Map<String, long[]> pairs = new HashMap<>(); // key -> {bytes,lastUsed}
+                for (File f : files) {
+                    String name = f.getName();
+                    String key = name.replaceAll("-(vocal|inst)\\.wav$", "");
+                    if (key.equals(name)) continue;
+                    long[] e = pairs.getOrDefault(key, new long[]{0, 0});
+                    e[0] += f.length();
+                    e[1] = Math.max(e[1], f.lastModified());
+                    pairs.put(key, e);
+                }
+                long total = 0;
+                for (long[] e : pairs.values()) total += e[0];
+                List<Map.Entry<String, long[]>> sorted =
+                        new ArrayList<>(pairs.entrySet());
+                sorted.sort((a, b) -> Long.compare(a.getValue()[1], b.getValue()[1]));
+                for (Map.Entry<String, long[]> e : sorted) {
+                    if (total <= capBytes) break;
+                    if (keep.contains(e.getKey())) continue;
+                    stemFile(e.getKey(), "vocal").delete();
+                    stemFile(e.getKey(), "inst").delete();
+                    total -= e.getValue()[0];
+                }
+            } catch (Exception ignored) { }
+        }, "ktv-stem-prune").start();
+    }
+
+    /** Mark stems recently used so LRU keeps favourites. */
+    void touch(String songId) {
+        long now = System.currentTimeMillis();
+        stemFile(songId, "vocal").setLastModified(now);
+        stemFile(songId, "inst").setLastModified(now);
     }
 
     String stemStatus(String songId) {
@@ -238,6 +294,7 @@ final class StemSeparator {
                 progress.onProgress("stem", songId, 1, "processing");
                 float[][] mix = decodeTo44100Stereo(srcFile);
                 separate(songId, mix);
+                touch(songId);
                 progress.onProgress("stem", songId, 100, "ready");
             } catch (Exception e) {
                 lastError = sanitize(songId) + ":" + friendly(e);
