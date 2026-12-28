@@ -21,14 +21,14 @@ vm.runInNewContext(
   pure + "\n;Object.assign(this.__api, {parseLRC, parseFilename, detectLanguage," +
   "pickConfidentLyrics, spreadPlainLyrics, lyricsToLines, romanizeLine, romanizeKorean, fmtTime," +
   "isValidVideoId, parseYouTubeId, cleanYouTubeTitle, parseYouTubeTitle, isPlaceholderYtTitle, parseOEmbed, ytEmbedFallbackUrl," +
-  "normalizeYtResults, lyricsIndexAt, stemButtonLabel, lyricUnits, lineRomanLanguage, buttonVisibility, wordTimingPlan, countdownState, stemFileNames, orderStemQueue, stepPercent, vocalGainsFromPercent, micTogglePercent, applyMetaEdit, lyricsSearchCombos, shouldRetryLyrics, recordHistory, historyList, mergeHistory, companionStatus, estimateLyricSync, stemCacheEvictions, popularArtists, stemKeyFor, ktvLineState, sweepProgress, stemWatchdogStuck, queueStemPriority, OFFSET_STEP_MS, STEM_CACHE_CAP_BYTES});",
+  "normalizeYtResults, lyricsIndexAt, stemButtonLabel, lyricUnits, lineRomanLanguage, buttonVisibility, wordTimingPlan, countdownState, stemFileNames, orderStemQueue, stepPercent, vocalGainsFromPercent, audioRouting, micTogglePercent, applyMetaEdit, lyricsSearchCombos, shouldRetryLyrics, recordHistory, historyList, mergeHistory, companionStatus, estimateLyricSync, stemCacheEvictions, popularArtists, stemKeyFor, ktvLineState, sweepProgress, stemWatchdogStuck, queueStemPriority, OFFSET_STEP_MS, STEM_CACHE_CAP_BYTES});",
   { __api: api, URL }
 );
 const { parseLRC, parseFilename, detectLanguage, pickConfidentLyrics,
         spreadPlainLyrics, romanizeLine, romanizeKorean, isValidVideoId,
         parseYouTubeId, cleanYouTubeTitle, parseYouTubeTitle, isPlaceholderYtTitle,
         parseOEmbed, ytEmbedFallbackUrl, normalizeYtResults, lyricsIndexAt,
-        stemButtonLabel, lyricUnits, lineRomanLanguage, buttonVisibility, wordTimingPlan, countdownState, stemFileNames, orderStemQueue, stepPercent, vocalGainsFromPercent, micTogglePercent, applyMetaEdit, lyricsSearchCombos, shouldRetryLyrics, recordHistory, historyList, mergeHistory, companionStatus, estimateLyricSync, stemCacheEvictions, popularArtists, stemKeyFor, ktvLineState, sweepProgress, stemWatchdogStuck, queueStemPriority, OFFSET_STEP_MS, STEM_CACHE_CAP_BYTES } = api;
+        stemButtonLabel, lyricUnits, lineRomanLanguage, buttonVisibility, wordTimingPlan, countdownState, stemFileNames, orderStemQueue, stepPercent, vocalGainsFromPercent, audioRouting, micTogglePercent, applyMetaEdit, lyricsSearchCombos, shouldRetryLyrics, recordHistory, historyList, mergeHistory, companionStatus, estimateLyricSync, stemCacheEvictions, popularArtists, stemKeyFor, ktvLineState, sweepProgress, stemWatchdogStuck, queueStemPriority, OFFSET_STEP_MS, STEM_CACHE_CAP_BYTES } = api;
 let n = 0;
 const eq = (a, b, msg) => { assert.deepStrictEqual(JSON.parse(JSON.stringify(a)), b, msg); n++; };
 
@@ -183,7 +183,7 @@ assert.ok(html.includes("https://api.piped.private.coffee"),
           "proven search instance present"); n++;
 assert.ok(html.includes('"https://com.cameron.ktvhost"'),
           "embed loads from app-ID origin"); n++;
-assert.ok(html.includes('APP_VERSION = "1.47"'), "version label current"); n++;
+assert.ok(html.includes('APP_VERSION = "1.48"'), "version label current"); n++;
 const embedPage = readFileSync(join(here, "yt-embed.html"), "utf8");
 assert.ok(embedPage.includes('APP_ORIGIN'), "embed sets origin identity"); n++;
 assert.ok(!/attempt === 2[\\s\\S]{0,80}plainFallback/.test(embedPage),
@@ -275,6 +275,33 @@ assert.ok(html.includes("dryGain.gain.value = 0") &&
           "original silenced before stems start"); n++;
 assert.ok(html.includes("gain.gain.value = gainValue"),
           "stem gains set before start"); n++;
+
+// Hard-mute routing (1.48 double-singer root cause): graph gains
+// alone did not silence the element on Cameron's tablet, so stems
+// mode must hard-mute the element at every percent/volume.
+for (const pct of [0, 50, 100]) {
+  const r = audioRouting(pct, true, 90, false);
+  eq([r.mode, r.mediaMuted, r.mediaVolume, r.vocalGain, r.instGain, r.dry, r.wet],
+     ["stems", true, 0, pct/100, 1, 0, 0]);
+  const c = audioRouting(pct, false, 90, false);
+  eq([c.mode, c.mediaMuted, c.mediaVolume], ["centre", false, 0.9]);
+  const y = audioRouting(pct, false, 90, true);
+  eq([y.mode, y.mediaMuted, y.mediaVolume], ["youtube", true, 0]);
+}
+// Volume change in stems mode never unmutes the original.
+eq(audioRouting(0, true, 100, false).mediaVolume, 0);
+eq(audioRouting(100, true, 100, false).mediaMuted, true);
+// Source guards: hard mute enforced on transitions, not graph-only.
+assert.ok(html.includes("media.muted = r.mediaMuted") &&
+          html.includes("enforceMediaRouting();") &&
+          html.includes('addEventListener("volumechange"'),
+          "element hard-mute enforced + volumechange guard"); n++;
+assert.ok(html.indexOf("enforceMediaRouting();") <
+          html.indexOf("v.src.start"),
+          "hard mute before stem sources start"); n++;
+assert.ok(!html.includes("media.volume = volumePercent/100"),
+          "volume setter cannot unmute original in stems mode"); n++;
+
 eq(stemButtonLabel("missing", "none"), "Download AI vocal model (33 MB)");
 eq(stemButtonLabel("downloading:42", "none"), "Downloading AI model 42%");
 eq(stemButtonLabel("ready", "none"), "Separate vocals (AI)");
