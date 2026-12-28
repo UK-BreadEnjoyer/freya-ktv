@@ -183,7 +183,7 @@ assert.ok(html.includes("https://api.piped.private.coffee"),
           "proven search instance present"); n++;
 assert.ok(html.includes('"https://com.cameron.ktvhost"'),
           "embed loads from app-ID origin"); n++;
-assert.ok(html.includes('APP_VERSION = "1.45"'), "version label current"); n++;
+assert.ok(html.includes('APP_VERSION = "1.46"'), "version label current"); n++;
 const embedPage = readFileSync(join(here, "yt-embed.html"), "utf8");
 assert.ok(embedPage.includes('APP_ORIGIN'), "embed sets origin identity"); n++;
 assert.ok(!/attempt === 2[\\s\\S]{0,80}plainFallback/.test(embedPage),
@@ -230,8 +230,7 @@ assert.ok(embedPage.includes("iv_load_policy"), "annotations off in embed"); n++
 
 assert.ok(html.includes("dragOffset"), "drag-to-scrub lyric sync"); n++;
 
-assert.ok(html.includes("offsetModeBtn") && html.includes("__ktvBack"),
-          "offset mode + back handling"); n++;
+assert.ok(html.includes("__ktvBack"), "back handling"); n++;
 
 assert.ok(html.includes("analyseLocalAudio") && html.includes("altTitle"),
           "local analysis + smart filename"); n++;
@@ -391,11 +390,41 @@ eq(romanizeLine("肆無忌憚", "Mandarin", realRoman), "sì wú jì dàn");
 for (const c of "啊畔肆惮裡") { assert.ok(realRoman.jyutping[c], "jyutping for " + c); n++; }
 eq(romanizeLine("塞納河畔", "Cantonese", realRoman), "coi3 naap6 ho4 bun6");
 
-// Bottom-bar vocals on/off toggle (1.42)
-assert.ok(html.includes('id="vocalsToggleBtn"'), "vocals toggle on bottom bar"); n++;
-assert.ok(html.indexOf('id="vocalsToggleBtn"') < html.indexOf('id="settingsBtn"'),
-          "vocals toggle before settings cog"); n++;
-assert.ok(html.includes("btn.disabled = !usable"), "vocals toggle disabled for YouTube"); n++;
+// Bottom-bar percentage steppers (1.46): vocal + volume boxes with
+// minus/plus, synced with settings; no +-s, script or X on the bar.
+const controlsHtml = html.slice(html.indexOf('id="controls"'),
+                                html.indexOf('id="settingsPanel"'));
+const settingsHtml = html.slice(html.indexOf('id="settingsPanel"'),
+                                html.indexOf('id="lyricsSyncPanel"'));
+for (const id of ["queueBtn","romanToggleBtn","restartBtn","nextBtn",
+                  "barVocalDownBtn","barVocalBox","barVocalVal",
+                  "barVocalUpBtn","barVolumeDownBtn","barVolumeVal",
+                  "barVolumeUpBtn","settingsBtn"]) {
+  assert.ok(controlsHtml.includes('id="'+id+'"'), "bottom bar has "+id); n++;
+}
+for (const id of ["offsetModeBtn","scriptBtn","exitPlayerBtn",
+                  "vocalsToggleBtn"]) {
+  assert.ok(!controlsHtml.includes('id="'+id+'"'),
+            "bottom bar has no "+id); n++;
+}
+assert.ok(settingsHtml.includes('id="scriptBtn"'),
+          "script switch in settings"); n++;
+assert.ok(settingsHtml.includes('id="tapSyncBtn"') &&
+          settingsHtml.includes('id="lyricsSyncBtn"'),
+          "lyric sync stays in settings"); n++;
+assert.ok(html.indexOf('id="restartBtn"') < html.indexOf('id="nextBtn"'),
+          "restart before skip"); n++;
+// Both steppers write through the single setters (sync by construction).
+assert.ok(html.includes('$("barVocalVal").textContent = vocalPercent') &&
+          html.includes('$("vocalVal").textContent = vocalPercent'),
+          "vocal percent syncs bar + settings"); n++;
+assert.ok(html.includes('$("barVolumeVal").textContent = volumePercent') &&
+          html.includes('$("volumeVal").textContent = volumePercent'),
+          "volume percent syncs bar + settings"); n++;
+assert.ok(html.includes('$("barVocalBox").onclick'),
+          "vocal box tap toggles 0/restore"); n++;
+assert.ok(html.includes("box.disabled = !usable"),
+          "vocal box disabled for YouTube"); n++;
 eq(micTogglePercent(100, 100), {percent:0, lastNonZero:100});
 eq(micTogglePercent(0, 15), {percent:15, lastNonZero:15});
 eq(micTogglePercent(0, 0), {percent:100, lastNonZero:100});
@@ -540,9 +569,9 @@ assert.ok(html.includes('id="vocalDownBtn"') && html.includes('id="vocalUpBtn"')
 assert.ok(!html.includes('id="vocalBtn"'), "settings vocal toggle removed (mic is truth)"); n++;
 assert.ok(html.indexOf('id="qrToggleBtn"') > html.indexOf('id="settingsPanel"'),
   "QR toggle lives in settings"); n++;
-const controlsHtml=html.slice(html.indexOf('id="controls"'), html.indexOf('id="settingsPanel"'));
-assert.ok(!controlsHtml.includes("qrToggleBtn"), "QR not in bottom bar"); n++;
-assert.ok(controlsHtml.indexOf('id="restartBtn"') < controlsHtml.indexOf('id="nextBtn"'),
+const barHtml146=html.slice(html.indexOf('id="controls"'), html.indexOf('id="settingsPanel"'));
+assert.ok(!barHtml146.includes("qrToggleBtn"), "QR not in bottom bar"); n++;
+assert.ok(barHtml146.indexOf('id="restartBtn"') < barHtml146.indexOf('id="nextBtn"'),
   "restart before skip"); n++;
 assert.ok(html.includes("function setVocalPercent"), "single vocal percent setter"); n++;
 assert.ok(html.includes("autoSeparate(song, 2)"), "new files auto-separate"); n++;
