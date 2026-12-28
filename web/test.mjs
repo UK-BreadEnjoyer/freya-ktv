@@ -21,14 +21,14 @@ vm.runInNewContext(
   pure + "\n;Object.assign(this.__api, {parseLRC, parseFilename, detectLanguage," +
   "pickConfidentLyrics, spreadPlainLyrics, lyricsToLines, romanizeLine, romanizeKorean, fmtTime," +
   "isValidVideoId, parseYouTubeId, cleanYouTubeTitle, parseYouTubeTitle, isPlaceholderYtTitle, parseOEmbed, ytEmbedFallbackUrl," +
-  "normalizeYtResults, lyricsIndexAt, stemDialGains, stemButtonLabel, applyMetaEdit, lyricsSearchCombos, shouldRetryLyrics, recordHistory, historyList, mergeHistory, companionStatus});",
+  "normalizeYtResults, lyricsIndexAt, stemDialGains, vocalGains, stemButtonLabel, applyMetaEdit, lyricsSearchCombos, shouldRetryLyrics, recordHistory, historyList, mergeHistory, companionStatus});",
   { __api: api, URL }
 );
 const { parseLRC, parseFilename, detectLanguage, pickConfidentLyrics,
         spreadPlainLyrics, romanizeLine, romanizeKorean, isValidVideoId,
         parseYouTubeId, cleanYouTubeTitle, parseYouTubeTitle, isPlaceholderYtTitle,
         parseOEmbed, ytEmbedFallbackUrl, normalizeYtResults, lyricsIndexAt,
-        stemDialGains, stemButtonLabel, applyMetaEdit, lyricsSearchCombos, shouldRetryLyrics, recordHistory, historyList, mergeHistory, companionStatus } = api;
+        stemDialGains, vocalGains, stemButtonLabel, applyMetaEdit, lyricsSearchCombos, shouldRetryLyrics, recordHistory, historyList, mergeHistory, companionStatus } = api;
 let n = 0;
 const eq = (a, b, msg) => { assert.deepStrictEqual(JSON.parse(JSON.stringify(a)), b, msg); n++; };
 
@@ -183,7 +183,7 @@ assert.ok(html.includes("https://api.piped.private.coffee"),
           "proven search instance present"); n++;
 assert.ok(html.includes('"https://com.cameron.ktvhost"'),
           "embed loads from app-ID origin"); n++;
-assert.ok(html.includes('APP_VERSION = "1.41"'), "version label current"); n++;
+assert.ok(html.includes('APP_VERSION = "1.42"'), "version label current"); n++;
 const embedPage = readFileSync(join(here, "yt-embed.html"), "utf8");
 assert.ok(embedPage.includes('APP_ORIGIN'), "embed sets origin identity"); n++;
 assert.ok(!/attempt === 2[\\s\\S]{0,80}plainFallback/.test(embedPage),
@@ -194,7 +194,7 @@ assert.ok(html.includes('id="romanToggleBtn" type="button" aria-label="Toggle pi
           "pinyin toggle on bottom bar"); n++;
 assert.ok(html.includes("https://com.cameron.ktvhost/roman.json"),
           "roman data via intercepted origin"); n++;
-assert.ok(html.includes('"v3|"'), "empty roman cache invalidated"); n++;
+assert.ok(html.includes('"v4|"'), "roman cache invalidated for expanded pinyin (1.42)"); n++;
 assert.ok(!html.includes("if(ytPlaying) showControls();"),
           "time updates do not reset auto-hide"); n++;
 const mainJava = readFileSync(join(here,
@@ -347,4 +347,30 @@ eq(shouldRetryLyrics({ lyrics:"", lyricsChecked:true, lyricsTryAt:NOW-11*60000 }
    "old attempt retries");
 eq(shouldRetryLyrics({ lyrics:"[00:01]hi" }, NOW, false), false, "has lyrics: no refetch");
 eq(shouldRetryLyrics({ lyrics:"[00:01]hi" }, NOW, true), true, "force refetches");
+
+// Pinyin/Jyutping coverage (1.42): every common character, incl. 啊
+for (const c of "啊呀呢吧吗了的地得着过还都就也很不没有是在和个们这那你我他她它爱心畔阿您哦薛姚瑞扔") {
+  assert.ok(realRoman.pinyin[c], "pinyin for " + c); n++;
+}
+eq(realRoman.pinyin["啊"], "a");
+eq(realRoman.pinyin["畔"], "pàn");
+assert.ok(Object.keys(realRoman.pinyin).length > 25000, "pinyin dictionary expanded"); n++;
+assert.ok(Object.keys(realRoman.jyutping).length > 25000, "jyutping dictionary expanded"); n++;
+eq(romanizeLine("塞纳河畔 左岸的咖啡", "Mandarin", realRoman),
+   "sāi nà hé pàn zuǒ àn de kā fēi");
+eq(romanizeLine("塞納河畔", "Mandarin", realRoman), "sāi nà hé pàn");
+eq(romanizeLine("肆無忌憚", "Mandarin", realRoman), "sì wú jì dàn");
+for (const c of "啊畔肆惮裡") { assert.ok(realRoman.jyutping[c], "jyutping for " + c); n++; }
+eq(romanizeLine("塞納河畔", "Cantonese", realRoman), "coi3 naap6 ho4 bun6");
+
+// Bottom-bar vocals on/off toggle (1.42)
+assert.ok(html.includes('id="vocalsToggleBtn"'), "vocals toggle on bottom bar"); n++;
+assert.ok(html.indexOf('id="vocalsToggleBtn"') < html.indexOf('id="settingsBtn"'),
+          "vocals toggle before settings cog"); n++;
+assert.ok(html.includes("btn.disabled = !usable"), "vocals toggle disabled for YouTube"); n++;
+eq(vocalGains(0.85, true, true, true), {mode:"stems", vocalGain:0, instGain:1, dry:0, wet:0});
+eq(vocalGains(0.85, true, true, false).vocalGain, 0.15000000000000002);
+eq(vocalGains(0.85, false, true, true).vocalGain, 0);
+eq(vocalGains(0.85, false, false, true), {mode:"centre", vocalGain:0, instGain:0, dry:0, wet:0.9});
+eq(vocalGains(0.85, false, false, false), {mode:"centre", vocalGain:0, instGain:0, dry:1, wet:0});
 console.log("lyrics regression: " + n + " assertions total");
