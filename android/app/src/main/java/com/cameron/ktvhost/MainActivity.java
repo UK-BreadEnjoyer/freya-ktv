@@ -888,6 +888,11 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public String stemInfo(String songId) {
+            return stemSeparator.stemInfo(songId);
+        }
+
+        @JavascriptInterface
         public void stemUploadBegin(String songId) {
             try { stemSeparator.uploadBegin(songId); }
             catch (Exception ignored) { }

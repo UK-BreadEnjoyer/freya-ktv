@@ -21,14 +21,14 @@ vm.runInNewContext(
   pure + "\n;Object.assign(this.__api, {parseLRC, parseFilename, detectLanguage," +
   "pickConfidentLyrics, spreadPlainLyrics, lyricsToLines, romanizeLine, romanizeKorean, fmtTime," +
   "isValidVideoId, parseYouTubeId, cleanYouTubeTitle, parseYouTubeTitle, isPlaceholderYtTitle, parseOEmbed, ytEmbedFallbackUrl," +
-  "normalizeYtResults, lyricsIndexAt, stemButtonLabel, lyricUnits, lineRomanLanguage, buttonVisibility, wordTimingPlan, countdownState, stemFileNames, orderStemQueue, stepPercent, vocalGainsFromPercent, audioRouting, micTogglePercent, applyMetaEdit, lyricsSearchCombos, shouldRetryLyrics, recordHistory, historyList, mergeHistory, companionStatus, estimateLyricSync, stemCacheEvictions, popularArtists, stemKeyFor, ktvLineState, sweepProgress, stemWatchdogStuck, queueStemPriority, tileTheme, tileIcon, nextFocusIndex, isTvMode, mediaKeyAction, OFFSET_STEP_MS, STEM_CACHE_CAP_BYTES});",
+  "normalizeYtResults, lyricsIndexAt, stemButtonLabel, lyricUnits, lineRomanLanguage, buttonVisibility, wordTimingPlan, countdownState, stemFileNames, orderStemQueue, stepPercent, vocalGainsFromPercent, audioRouting, micTogglePercent, applyMetaEdit, lyricsSearchCombos, shouldRetryLyrics, recordHistory, historyList, mergeHistory, companionStatus, estimateLyricSync, stemCacheEvictions, popularArtists, stemKeyFor, ktvLineState, sweepProgress, lineSweepProgress, stemWatchdogStuck, queueStemPriority, tileTheme, tileIcon, nextFocusIndex, isTvMode, mediaKeyAction, OFFSET_STEP_MS, STEM_CACHE_CAP_BYTES});",
   { __api: api, URL }
 );
 const { parseLRC, parseFilename, detectLanguage, pickConfidentLyrics,
         spreadPlainLyrics, romanizeLine, romanizeKorean, isValidVideoId,
         parseYouTubeId, cleanYouTubeTitle, parseYouTubeTitle, isPlaceholderYtTitle,
         parseOEmbed, ytEmbedFallbackUrl, normalizeYtResults, lyricsIndexAt,
-        stemButtonLabel, lyricUnits, lineRomanLanguage, buttonVisibility, wordTimingPlan, countdownState, stemFileNames, orderStemQueue, stepPercent, vocalGainsFromPercent, audioRouting, micTogglePercent, applyMetaEdit, lyricsSearchCombos, shouldRetryLyrics, recordHistory, historyList, mergeHistory, companionStatus, estimateLyricSync, stemCacheEvictions, popularArtists, stemKeyFor, ktvLineState, sweepProgress, stemWatchdogStuck, queueStemPriority, tileTheme, tileIcon, nextFocusIndex, isTvMode, mediaKeyAction, OFFSET_STEP_MS, STEM_CACHE_CAP_BYTES } = api;
+        stemButtonLabel, lyricUnits, lineRomanLanguage, buttonVisibility, wordTimingPlan, countdownState, stemFileNames, orderStemQueue, stepPercent, vocalGainsFromPercent, audioRouting, micTogglePercent, applyMetaEdit, lyricsSearchCombos, shouldRetryLyrics, recordHistory, historyList, mergeHistory, companionStatus, estimateLyricSync, stemCacheEvictions, popularArtists, stemKeyFor, ktvLineState, sweepProgress, lineSweepProgress, stemWatchdogStuck, queueStemPriority, tileTheme, tileIcon, nextFocusIndex, isTvMode, mediaKeyAction, OFFSET_STEP_MS, STEM_CACHE_CAP_BYTES } = api;
 let n = 0;
 const eq = (a, b, msg) => { assert.deepStrictEqual(JSON.parse(JSON.stringify(a)), b, msg); n++; };
 
@@ -183,7 +183,7 @@ assert.ok(html.includes("https://api.piped.private.coffee"),
           "proven search instance present"); n++;
 assert.ok(html.includes('"https://com.cameron.ktvhost"'),
           "embed loads from app-ID origin"); n++;
-assert.ok(html.includes('APP_VERSION = "1.49"'), "version label current"); n++;
+assert.ok(html.includes('APP_VERSION = "1.50"'), "version label current"); n++;
 const embedPage = readFileSync(join(here, "yt-embed.html"), "utf8");
 assert.ok(embedPage.includes('APP_ORIGIN'), "embed sets origin identity"); n++;
 assert.ok(!/attempt === 2[\\s\\S]{0,80}plainFallback/.test(embedPage),
@@ -583,7 +583,7 @@ eq(lyricUnits("你好 world", "Mandarin", {pinyin:{"你":"nǐ","好":"hǎo"}})
    .map(u=>u.unit), ["你","好","world"]);
 eq(lyricUnits("きゃ", "Japanese", {romaji:{"きゃ":"kya"}}).length, 1);
 // Stem files AAC first; queue priority; settings sync markup
-eq(stemFileNames("f abc","vocal"), ["f_abc-vocal.m4a","f_abc-vocal.wav"]);
+eq(stemFileNames("f abc","vocal"), ["f_abc-vocal2.m4a","f_abc-vocal2.wav"]);
 eq(orderStemQueue([{id:"new",priority:2,addedAt:1},
   {id:"queued",priority:0,addedAt:9},{id:"new2",priority:2,addedAt:2}])
   .map(x=>x.id), ["queued","new","new2"]);
@@ -722,3 +722,38 @@ assert.ok(mainJava149.includes("canRequestPackageInstalls") &&
 assert.ok(mainJava149.includes("UI_MODE_TYPE_TELEVISION"), "TV detection bridge"); n++;
 assert.ok(mainJava149.includes("FLAG_KEEP_SCREEN_ON"), "keep screen on"); n++;
 console.log("1.49 batch: " + n + " assertions total");
+
+// 1.50 big fix batch
+eq(lineSweepProgress(4,10,14,10),[0,0,0,0]);
+eq(lineSweepProgress(4,10,14,11.5),[1,0.5,0,0]);
+eq(lineSweepProgress(4,10,14,14),[1,1,1,1]);
+eq(lineSweepProgress(0,10,14,12),[]);
+assert.ok(!html.includes(".ktv-line.next{font-size"), "next line same size as current"); n++;
+assert.ok(!html.includes(".ktv-line.prev{font-size"), "prev line same size"); n++;
+assert.ok(html.includes(".ktv-line.right{right:0;text-align:right;bottom:1.62em}"),
+  "staggered rows, no overlap"); n++;
+assert.ok(html.includes("#cueBar{display:none;position:absolute;left:50%"),
+  "cue centred above lyrics"); n++;
+assert.ok(!html.includes("#cueBar.left"), "cue not side-anchored"); n++;
+assert.ok(html.includes('class="base"'), "sweep gradient on character span"); n++;
+assert.ok(html.includes("lineSweepProgress(singCount"), "line sweep fallback wired"); n++;
+assert.ok(html.includes("normSongKey"), "host dedupe library vs YouTube"); n++;
+const stemJava150 = readFileSync(join(here,
+  "../android/app/src/main/java/com/cameron/ktvhost/StemSeparator.java"), "utf8");
+assert.ok(stemJava150.includes("vocalChunk[ch][i] * COMPENSATE") &&
+  !stemJava150.includes("vocalChunk[ch][TRIM + i]"),
+  "stem subtraction aligned, no TRIM offset"); n++;
+assert.ok(stemJava150.includes("newFixedThreadPool(workers)") &&
+  stemJava150.includes("createSession(env, 2)"),
+  "parallel chunk sessions"); n++;
+assert.ok(stemJava150.includes('"-vocal2.m4a.tmp"'), "v2 stems, old misaligned ignored"); n++;
+const guest = readFileSync(join(here,
+  "../android/app/src/main/assets/guest.html"), "utf8");
+assert.ok(guest.includes('id="search"') && !guest.includes("Add from YouTube") &&
+  !guest.includes('id="ytSearch"'), "guest one search bar"); n++;
+assert.ok(guest.includes('id="libraryBox"') && guest.includes(">Library<"),
+  "guest library collapsed menu"); n++;
+assert.ok(guest.includes("markJoined") && guest.includes("joinBox.classList.add('hidden')"),
+  "room code hidden after joining"); n++;
+assert.ok(guest.includes("libraryMatchFor"), "guest dedupe to library copy"); n++;
+console.log("1.50 batch: " + n + " assertions total");
