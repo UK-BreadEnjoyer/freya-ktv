@@ -102,6 +102,7 @@ main{display:grid;grid-template-columns:210px 1fr 320px;gap:14px;padding:14px;al
 #controls{position:absolute;left:0;right:0;bottom:0;z-index:7;padding:14px 18px 18px;display:flex;align-items:center;justify-content:center;gap:clamp(10px,4vw,48px);background:linear-gradient(transparent,rgba(0,0,0,.72));transition:opacity .25s}
 #controls .icon-btn{min-width:64px;min-height:64px;border-radius:50%;background:transparent;color:#fff}
 #controls .icon-btn svg{width:34px;height:34px}
+#controls .icon-btn:disabled{opacity:.35}
 @media(hover:hover) and (pointer:fine){#controls .icon-btn:hover,#controls .icon-btn:focus-visible{border-color:var(--orange);background:rgba(255,122,0,.16)}}
 #player.hide-controls #controls,#player.hide-controls #centreControls,#player.hide-controls #nowPlaying{opacity:0;pointer-events:none}
 #player.hide-controls .centre-btn,#player.hide-controls #controls .icon-btn{pointer-events:none}
@@ -153,7 +154,7 @@ input[type=range]{accent-color:var(--orange);padding:0;border:none;background:tr
 <body>
 <header>
   <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-    <h1>Freya <span>KTV</span> <small style="color:var(--muted);font-size:.95rem">v1.41</small></h1>
+    <h1>Freya <span>KTV</span> <small style="color:var(--muted);font-size:.95rem">v1.42</small></h1>
     <button class="btn" id="checkUpdateBtn" type="button">Check for updates</button>
     <span id="updateStatus" role="status" style="color:var(--muted)"></span>
     <span id="updateAction"></span>
@@ -287,6 +288,7 @@ input[type=range]{accent-color:var(--orange);padding:0;border:none;background:tr
     <button class="icon-btn" id="scriptBtn" type="button" aria-label="Lyrics script: original, simplified or traditional" title="Simplified / Traditional" style="font-size:30px;font-weight:800">原</button>
     <button class="icon-btn" id="nextBtn" type="button" aria-label="Next song" title="Next"></button>
     <button class="icon-btn" id="offsetModeBtn" type="button" aria-label="Offset sync mode" title="Offset / sync mode" style="font-size:26px;font-weight:800">±s</button>
+    <button class="icon-btn active" id="vocalsToggleBtn" type="button" aria-label="Toggle vocals on or off" aria-pressed="true" title="Vocals on/off"></button>
     <button class="icon-btn" id="settingsBtn" type="button" aria-label="Settings" title="Settings"></button>
     <button class="icon-btn" id="exitPlayerBtn" type="button" aria-label="Exit player" title="Exit"></button>
   </div>
@@ -648,6 +650,16 @@ function stemDialGains(strength, on, hasStems){
     return {mode:"stems", vocalGain:1-cut, instGain:1, dry:0, wet:0};
   return {mode:"centre", vocalGain:0, instGain:0, dry:1-cut, wet:cut*0.9};
 }
+/* Bottom-bar vocals on/off: muted forces singer level to 0 (AI stems)
+   or full centre-channel cut, without touching the dial setting;
+   unmuting returns to exactly the dial/removal state from settings. */
+function vocalGains(strength, removalOn, hasStems, vocalsMuted){
+  if(vocalsMuted && hasStems)
+    return {mode:"stems", vocalGain:0, instGain:1, dry:0, wet:0};
+  if(vocalsMuted)
+    return {mode:"centre", vocalGain:0, instGain:0, dry:0, wet:0.9};
+  return stemDialGains(strength, removalOn, hasStems);
+}
 function stemButtonLabel(modelState, stemState){
   if(modelState === "missing") return "Download AI vocal model (33 MB)";
   if(modelState && modelState.startsWith("downloading"))
@@ -767,7 +779,7 @@ let lyricsSongId = null;
 let showRoman = true, wordMode = true, qrVisible = true;
 let lyricsScript = "original"; // original | simplified | traditional
 try { lyricsScript = localStorage.getItem("ktv-lyrics-script") || "original"; } catch(e){}
-let vocalOn = false, speed = 1, keySemis = 0;
+let vocalOn = false, vocalsMuted = false, speed = 1, keySemis = 0;
 let hideTimer = null, objectUrl = null;
 let chooserResolve = null, editingSongId = null, editMetaSongId = null, chooserSong = null;
 /* YouTube embed state (time/duration come from the embed via postMessage) */
@@ -829,6 +841,7 @@ const ICONS = {
   qr:'<svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM21 14v.01M14 21v.01M18 18h3v3h-3z"/></svg>',
   roman:'<svg viewBox="0 0 24 24"><path d="M4 20L12 4l8 16M7 14h10"/></svg>',
   highlight:'<svg viewBox="0 0 24 24"><path d="M4 18h16M4 12h10M4 6h13"/></svg>',
+  vocalOn:'<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
   vocal:'<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M4 4l16 16"/></svg>',
   minus:'<svg viewBox="0 0 24 24"><path d="M4 12h16"/></svg>',
   plus:'<svg viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></svg>',
@@ -847,7 +860,7 @@ setIcon($("nextBtn"),"next"); setIcon($("qrToggleBtn"),"qr"); setIcon($("romanTo
 setIcon($("settingsBtn"),"gear"); setIcon($("queueBtn"),"queue");
 setIcon($("back10Btn"),"back10"); setIcon($("fwd10Btn"),"fwd10");
 setIcon($("settingsCloseBtn"),"exit"); setIcon($("queueCloseBtn"),"exit");
-setIcon($("highlightBtn"),"highlight"); setIcon($("vocalBtn"),"vocal");
+setIcon($("highlightBtn"),"highlight"); setIcon($("vocalBtn"),"vocal"); setIcon($("vocalsToggleBtn"),"vocalOn");
 setIcon($("keyDownBtn"),"minus"); setIcon($("keyUpBtn"),"plus");
 setIcon($("editLyricsBtn"),"edit"); setIcon($("exitPlayerBtn"),"exit");
 setIcon($("playPauseBtn"),"play");
@@ -1484,8 +1497,8 @@ async function loadRoman(){
 function buildLyricsLines(song){
   lyricsSongId = song.id;
   const lines = lyricsToLines(song.lyrics || "", song.duration || currentDurationSec());
-  // v3: <=1.8 pinyin map missed Traditional chars (燈) and cached them.
-  const cacheKey = "v3|" + song.language + "|" + (song.lyrics || "").length + "|" + lines.length;
+  // v4: <=1.41 pinyin map missed common chars (啊/畔) and cached them.
+  const cacheKey = "v4|" + song.language + "|" + (song.lyrics || "").length + "|" + lines.length;
   const needsRomanData = ["Mandarin","Cantonese","Japanese"].includes(song.language);
   if(song.romanCache && song.romanCache.key === cacheKey &&
      song.romanCache.roman.length === lines.length){
@@ -1808,7 +1821,7 @@ async function playSong(song){
     applyRate();
   }
   buildLyricsLines(song);
-  refreshStemUi();
+  refreshStemUi(); refreshVocalsBtn();
   updateIdle(); renderAll();
   ensureLyrics(song).then(() => analyseLocalAudio(song));
   if(!isYt(song)){
@@ -1824,7 +1837,7 @@ function playNext(){
   currentId = null; media.pause(); media.removeAttribute("src"); media.load();
   stopYt(); $("braveBtn").classList.add("hidden");
   $("npTitle").textContent = ""; $("npArtist").textContent = "";
-  lyricsLines = []; lastLineIdx = -2; updateLyrics(true); updateIdle();
+  lyricsLines = []; lastLineIdx = -2; updateLyrics(true); updateIdle(); refreshVocalsBtn();
 }
 function togglePlay(){
   if(!currentId){ playNext(); return; }
@@ -2151,7 +2164,7 @@ function startStemNodes(){
   applyVocal();
 }
 function syncStemPlayback(){
-  if(!vocalOn || !hasStemsForCurrent()){ stopStemNodes(); return; }
+  if((!vocalOn && !vocalsMuted) || !hasStemsForCurrent()){ stopStemNodes(); return; }
   if(media.paused){ stopStemNodes(); return; }
   if(!stemNodes){ startStemNodes(); return; }
   const expected = stemStartOffset +
@@ -2244,7 +2257,7 @@ $("stemBtn").onclick = async () => {
 function applyVocal(){
   if(!audioCtx) return;
   const strength = Number($("vocalStrength").value)/100;
-  const g = stemDialGains(strength, vocalOn, hasStemsForCurrent());
+  const g = vocalGains(strength, vocalOn, hasStemsForCurrent(), vocalsMuted);
   dryGain.gain.value = g.dry;
   wetGain.gain.value = g.wet;
   if(g.mode === "stems"){
@@ -2260,6 +2273,21 @@ $("vocalBtn").onclick = () => {
   $("vocalBtn").classList.toggle("active", vocalOn);
   initAudioGraph(); applyVocal();
 };
+function refreshVocalsBtn(){
+  const btn = $("vocalsToggleBtn"), song = byId(currentId);
+  const usable = !!song && !isYt(song);
+  btn.disabled = !usable;
+  btn.classList.toggle("active", usable && !vocalsMuted);
+  btn.setAttribute("aria-pressed", String(!vocalsMuted));
+  setIcon(btn, vocalsMuted ? "vocal" : "vocalOn");
+}
+$("vocalsToggleBtn").onclick = () => {
+  if(isYt(byId(currentId)) || !currentId) return; // disabled state says it; no pop-up
+  vocalsMuted = !vocalsMuted;
+  refreshVocalsBtn();
+  initAudioGraph(); applyVocal();
+};
+refreshVocalsBtn();
 $("vocalStrength").addEventListener("input", e => { $("vocalVal").textContent = e.target.value + "%"; applyVocal(); });
 
 /* ---------- YouTube: search, queue, official IFrame embed ---------- */
@@ -2596,7 +2624,7 @@ window.addEventListener("message", e => {
 
 
 /* ---------- App updates (public GitHub repo, no token) ---------- */
-const APP_VERSION = "1.41", APP_VERSION_CODE = 42;
+const APP_VERSION = "1.42", APP_VERSION_CODE = 43;
 const UPDATE_REPO = "UK-BreadEnjoyer/freya-ktv";
 function cmpVer(a,b){ const pa=String(a).replace(/^v/,"").split(".").map(Number), pb=String(b).replace(/^v/,"").split(".").map(Number);
   for(let i=0;i<Math.max(pa.length,pb.length);i++){ const d=(pa[i]||0)-(pb[i]||0); if(d) return d; } return 0; }
