@@ -115,6 +115,7 @@ public class MainActivity extends Activity {
     private final String roomCode =
             String.format(Locale.US, "%04d", new SecureRandom().nextInt(10000));
     private volatile String catalogueJson = "[]";
+    private volatile String statusJson = "{\"nowPlaying\":null,\"queue\":[],\"updatedAt\":\"\"}";
     private final List<String> pendingImports = new CopyOnWriteArrayList<>();
     private final List<JSONObject> pendingRequests = new CopyOnWriteArrayList<>();
 
@@ -754,6 +755,15 @@ public class MainActivity extends Activity {
             } catch (Exception e) { return "error"; }
         }
 
+        /** Read-only companion status JSON (titles/artists only, no ids
+         *  or URLs) served at GET /status; page at GET /now. */
+        @JavascriptInterface
+        public void setStatus(String json) {
+            statusJson = (json == null || json.trim().isEmpty())
+                    ? "{\"nowPlaying\":null,\"queue\":[],\"updatedAt\":\"\"}"
+                    : json;
+        }
+
         /** Catalogue JSON string served verbatim at GET /api/songs. */
         @JavascriptInterface
         public void setCatalogue(String json) {
@@ -990,6 +1000,10 @@ public class MainActivity extends Activity {
                 send(client, 200, "text/html; charset=utf-8", readAsset("yt-embed.html"));
             } else if ("GET".equals(method) && "/api/ytsearch".equals(path)) {
                 handleYtSearch(client, query);
+            } else if ("GET".equals(method) && "/status".equals(path)) {
+                send(client, 200, "application/json; charset=utf-8", statusJson);
+            } else if ("GET".equals(method) && "/now".equals(path)) {
+                send(client, 200, "text/html; charset=utf-8", readAsset("now.html"));
             } else if ("GET".equals(method) && "/api/songs".equals(path)) {
                 send(client, 200, "application/json; charset=utf-8", catalogueJson);
             } else if ("POST".equals(method) && "/api/queue".equals(path)) {
