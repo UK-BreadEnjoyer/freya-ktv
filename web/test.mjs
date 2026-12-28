@@ -21,14 +21,14 @@ vm.runInNewContext(
   pure + "\n;Object.assign(this.__api, {parseLRC, parseFilename, detectLanguage," +
   "pickConfidentLyrics, spreadPlainLyrics, lyricsToLines, romanizeLine, romanizeKorean, fmtTime," +
   "isValidVideoId, parseYouTubeId, cleanYouTubeTitle, parseYouTubeTitle, isPlaceholderYtTitle, parseOEmbed, ytEmbedFallbackUrl," +
-  "normalizeYtResults, lyricsIndexAt, stemDialGains, stemButtonLabel, applyMetaEdit, lyricsSearchCombos, recordHistory, historyList, mergeHistory});",
+  "normalizeYtResults, lyricsIndexAt, stemDialGains, stemButtonLabel, applyMetaEdit, lyricsSearchCombos, recordHistory, historyList, mergeHistory, companionStatus});",
   { __api: api, URL }
 );
 const { parseLRC, parseFilename, detectLanguage, pickConfidentLyrics,
         spreadPlainLyrics, romanizeLine, romanizeKorean, isValidVideoId,
         parseYouTubeId, cleanYouTubeTitle, parseYouTubeTitle, isPlaceholderYtTitle,
         parseOEmbed, ytEmbedFallbackUrl, normalizeYtResults, lyricsIndexAt,
-        stemDialGains, stemButtonLabel, applyMetaEdit, lyricsSearchCombos, recordHistory, historyList, mergeHistory } = api;
+        stemDialGains, stemButtonLabel, applyMetaEdit, lyricsSearchCombos, recordHistory, historyList, mergeHistory, companionStatus } = api;
 let n = 0;
 const eq = (a, b, msg) => { assert.deepStrictEqual(JSON.parse(JSON.stringify(a)), b, msg); n++; };
 
@@ -183,7 +183,7 @@ assert.ok(html.includes("https://api.piped.private.coffee"),
           "proven search instance present"); n++;
 assert.ok(html.includes('"https://com.cameron.ktvhost"'),
           "embed loads from app-ID origin"); n++;
-assert.ok(html.includes('APP_VERSION = "1.39"'), "version label current"); n++;
+assert.ok(html.includes('APP_VERSION = "1.40"'), "version label current"); n++;
 const embedPage = readFileSync(join(here, "yt-embed.html"), "utf8");
 assert.ok(embedPage.includes('APP_ORIGIN'), "embed sets origin identity"); n++;
 assert.ok(!/attempt === 2[\\s\\S]{0,80}plainFallback/.test(embedPage),
@@ -301,3 +301,24 @@ eq(mergeHistory(null, null), {});
 assert.ok(html.includes("writeWatchHistory") && html.includes("readWatchHistory")
   && html.includes("loadWatchHistory()"), "watched-folder history wired"); n++;
 console.log("history merge: " + n + " assertions total");
+
+// Companion status: titles/artists only, no ids/urls/history, queue order kept
+const comp = companionStatus(
+  { id:"yt-erjIy7CjLI0", youtubeId:"erjIy7CjLI0", title:"Song A", artist:"Artist A",
+    docUri:"content://x", playCount:9, lastPlayed:123 },
+  [{ id:"1", title:"Next 1", artist:"B", youtubeId:"dQw4w9WgXcQ" },
+   null,
+   { id:"2", title:"Next 2", artist:"", url:"https://youtu.be/x" }],
+  true, 65.9, 240.2, "2026-12-28T00:42:00.000Z");
+eq(comp, { nowPlaying:{ title:"Song A", artist:"Artist A", playing:true,
+    positionSec:65, durationSec:240 },
+  queue:[{ title:"Next 1", artist:"B" }, { title:"Next 2", artist:"" }],
+  updatedAt:"2026-12-28T00:42:00.000Z" });
+const compJson = JSON.stringify(comp);
+for (const bad of ["erjIy7CjLI0","dQw4w9WgXcQ","youtubeId","videoId","url","docUri","playCount","lastPlayed","youtu.be"])
+  assert.ok(!compJson.includes(bad), "companion payload must not contain " + bad), n++;
+eq(companionStatus(null, [], false, 0, 0, "t"),
+   { nowPlaying:null, queue:[], updatedAt:"t" });
+assert.ok(html.includes("syncCompanion") && html.includes("companionBtn"),
+  "companion sync wired"); n++;
+console.log("companion: " + n + " assertions total");
