@@ -825,6 +825,16 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void stemPrune(String keepCsv, double capBytes) {
+            stemSeparator.prune(keepCsv, (long) capBytes);
+        }
+
+        @JavascriptInterface
+        public void stemTouch(String songId) {
+            stemSeparator.touch(songId);
+        }
+
+        @JavascriptInterface
         public void openInBrave(String url) {
             MainActivity.this.openInBrave(url);
         }
