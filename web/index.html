@@ -153,7 +153,7 @@ input[type=range]{accent-color:var(--orange);padding:0;border:none;background:tr
 <body>
 <header>
   <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-    <h1>Freya <span>KTV</span> <small style="color:var(--muted);font-size:.95rem">v1.40</small></h1>
+    <h1>Freya <span>KTV</span> <small style="color:var(--muted);font-size:.95rem">v1.41</small></h1>
     <button class="btn" id="checkUpdateBtn" type="button">Check for updates</button>
     <span id="updateStatus" role="status" style="color:var(--muted)"></span>
     <span id="updateAction"></span>
@@ -356,7 +356,7 @@ input[type=range]{accent-color:var(--orange);padding:0;border:none;background:tr
     <p id="chooserText" style="color:var(--muted)"></p>
     <div class="meta-fields">
       <label>Artist<input id="chooserArtist" type="text" autocomplete="off"></label>
-      <label>Song name<input id="chooserTitle" type="text" autocomplete="off"></label>
+      <label>Song name<input id="chooserSongTitle" type="text" autocomplete="off"></label>
       <button class="btn" id="chooserSearch" type="button">Search lyrics</button>
     </div>
     <div id="candidateList"></div>
@@ -689,6 +689,19 @@ function lyricsSearchCombos(song, exact){
     if(song.altTitle) add(song.altTitle, "");
   }
   return combos;
+}
+/* A song marked checked but with no lyrics (older builds set the flag
+   even when the search found nothing or the chooser was dismissed)
+   must not be stuck lyric-less forever: retry, throttled so LRCLIB
+   is not hammered (it rate-limits with HTTP 429). */
+function shouldRetryLyrics(song, now, force){
+  if(!song) return false;
+  if(force) return true;
+  if(song.lyrics) return false;
+  if(song.lyricsChecked && song.lyrics) return false;
+  const last = Number(song.lyricsTryAt || 0);
+  if(last && now - last < 10 * 60 * 1000) return false;
+  return true;
 }
 function recordHistory(history, videoId, title, iso){
   const h = (history && typeof history === "object") ? history : {};
@@ -1260,22 +1273,24 @@ $("playQueueBtn").onclick = () => { openPlayer(); if(!currentId) playNext(); };
 
 /* ---------- Lyrics: LRCLIB (deferred to first queue/play) ---------- */
 const lyricsInFlight = new Set();
-async function ensureLyrics(song, force, exact){
-  if(!song || lyricsInFlight.has(song.id)) return;
+async function ensureLyrics(song, force, exact, manual){
+  if(!song) return;
+  if(lyricsInFlight.has(song.id)){
+    if(manual) toast("Lyrics search already running for " + song.title);
+    return;
+  }
   if(isYt(song) && isPlaceholderYtTitle(song.title)){
-    // Never lyric-search the placeholder; fetch real metadata first.
     const fixed = await refreshYtMetadata(song);
-    if(!fixed || isPlaceholderYtTitle(song.title)) return;
+    if(!fixed || isPlaceholderYtTitle(song.title)){
+      if(manual) await showChooser(song, [],
+        "Could not read this video's title yet. Check the names and search:");
+      return;
+    }
   }
   if(song.lyrics && !force) return;
-  if(song.lyricsChecked && !force) return;
+  if(!shouldRetryLyrics(song, Date.now(), force)) return;
   lyricsInFlight.add(song.id);
   try {
-    // Artist may be "薛之謙 Joker Xue" while LRCLIB knows "Joker Xue":
-    // try full artist, Latin-only artist, then track alone.
-    // Filename order is a guess: try artist/title, swapped, Latin-only,
-    // and title alone. Manual search (exact) uses only the typed fields
-    // (plus Latin-only artist, e.g. Joker Xue from 薛之謙 Joker Xue).
     const combos = lyricsSearchCombos(song, exact);
     let candidates = [];
     for(const [title, artist] of combos){
@@ -1292,11 +1307,21 @@ async function ensureLyrics(song, force, exact){
                                           song.duration ||
                                           (song.id === currentId ? currentDurationSec() : 0));
     let chosen = confident;
-    if(!chosen && withLyrics.length) chosen = await showChooser(song, withLyrics.slice(0, 8));
-    song.lyricsChecked = true;
+    if(!chosen && withLyrics.length)
+      chosen = await showChooser(song, withLyrics.slice(0, 8));
+    else if(!chosen && manual)
+      // Manual search must always show the search UI, even with no
+      // results - previously this silently did nothing visible.
+      chosen = await showChooser(song, [],
+        "No lyrics found for \"" + song.title + "\"" +
+        (song.artist ? " by " + song.artist : "") +
+        ". Check the names and search again:");
+    song.lyricsTryAt = Date.now();
+    // Only mark checked when lyrics landed or the user explicitly
+    // skipped a chooser that had candidates. A no-result search
+    // stays retryable (throttled by lyricsTryAt).
+    song.lyricsChecked = !!(chosen || withLyrics.length);
     if(chosen){
-      // LRCLIB knows the real names: adopt them (fixes Unknown artist
-      // and swapped filename order).
       if(!song.metaManual){
         if(chosen.trackName) song.title = chosen.trackName;
         if(chosen.artistName) song.artist = chosen.artistName;
@@ -1304,20 +1329,42 @@ async function ensureLyrics(song, force, exact){
       song.lyrics = chosen.syncedLyrics || chosen.plainLyrics || "";
       song.romanCache = null;
       toast("Lyrics added: " + song.title);
+    } else if(manual && !withLyrics.length){
+      toast("No lyrics found - check artist and song name");
     }
     await idbPut(song); renderAll(); syncCatalogue();
     if(song.id === currentId){ buildLyricsLines(song); refreshNowPlaying(song); }
   } catch(e){
-    // Offline / LRCLIB down: leave unchecked so a later queue/play retries.
+    song.lyricsTryAt = Date.now();
+    song.lyricsChecked = false;
+    idbPut(song).catch(()=>{});
+    const busy = /429/.test(e.message);
     setStatus("Lyrics lookup failed for " + song.title + " (" + e.message + "). Will retry next time.");
+    if(manual){
+      // Show the search fields instead of failing invisibly behind
+      // the player (status line lives on the main screen).
+      const chosen = await showChooser(song, [],
+        (busy ? "Lyrics service is busy (rate limited). Wait a minute, then search again:"
+              : "Lyrics search failed (" + e.message + "). Check the names and search again:"));
+      if(chosen){
+        song.lyrics = chosen.syncedLyrics || chosen.plainLyrics || "";
+        song.lyricsChecked = true; song.romanCache = null;
+        await idbPut(song); renderAll(); syncCatalogue();
+        if(song.id === currentId){ buildLyricsLines(song); refreshNowPlaying(song); }
+        toast("Lyrics added: " + song.title);
+      }
+    }
   } finally { lyricsInFlight.delete(song.id); }
 }
-function showChooser(song, candidates){
+function showChooser(song, candidates, message){
   return new Promise(resolve => {
+    // A second chooser must not orphan the first promise.
+    if(chooserResolve) chooserResolve(null);
     chooserResolve = resolve; chooserSong = song;
     $("chooserArtist").value = song.artist || "";
-    $("chooserTitle").value = song.title || "";
-    $("chooserText").textContent = "No confident match for \"" + song.title + "\"" +
+    $("chooserSongTitle").value = song.title || "";
+    $("chooserText").textContent = message ||
+      "No confident match for \"" + song.title + "\"" +
       (song.artist ? " by " + song.artist : "") + ". Pick the right one:";
     renderCandidates(candidates);
     $("chooserModal").classList.add("open");
@@ -1336,7 +1383,7 @@ function renderCandidates(candidates){
 }
 $("chooserSearch").onclick = async () => {
   const song = chooserSong; if(!song) return;
-  applyMetaEdit(song, $("chooserArtist").value, $("chooserTitle").value);
+  applyMetaEdit(song, $("chooserArtist").value, $("chooserSongTitle").value);
   await idbPut(song); renderAll(); syncCatalogue();
   $("candidateList").innerHTML = '<div class="empty">Searching...</div>';
   try {
@@ -1387,7 +1434,7 @@ $("fetchLyricsBtn").onclick = async () => {
   await idbPut(s); renderAll(); syncCatalogue();
   $("lyricsModal").classList.remove("open");
   s.lyricsChecked = false;
-  await ensureLyrics(s, true, true);
+  await ensureLyrics(s, true, true, true);
 };
 $("editLyricsBtn").onclick = () => { const s = byId(currentId); if(s) openLyricsEditor(s); };
 
@@ -1416,7 +1463,7 @@ async function saveEditMeta(searchLyrics){
   $("editMetaModal").classList.remove("open");
   renderAll(); syncCatalogue();
   if(s.id === currentId) refreshNowPlaying(s);
-  if(searchLyrics || (changed && !s.lyrics)) await ensureLyrics(s, true, true);
+  if(searchLyrics || (changed && !s.lyrics)) await ensureLyrics(s, true, true, searchLyrics);
 }
 $("editMetaCancel").onclick = () => $("editMetaModal").classList.remove("open");
 $("editMetaSave").onclick = () => saveEditMeta(false);
@@ -2034,6 +2081,7 @@ function seekToTime(sec){
 window.__ktvBack = () => {
   for(const pid of ["lyricsSyncPanel","settingsPanel","queuePanelPlayer"])
     if($(pid).classList.contains("open")){ $(pid).classList.remove("open"); return true; }
+  if($("chooserModal").classList.contains("open")){ closeChooser(null); return true; }
   for(const m of document.querySelectorAll(".modal.open")){
     m.classList.remove("open"); return true;
   }
@@ -2548,7 +2596,7 @@ window.addEventListener("message", e => {
 
 
 /* ---------- App updates (public GitHub repo, no token) ---------- */
-const APP_VERSION = "1.40", APP_VERSION_CODE = 41;
+const APP_VERSION = "1.41", APP_VERSION_CODE = 42;
 const UPDATE_REPO = "UK-BreadEnjoyer/freya-ktv";
 function cmpVer(a,b){ const pa=String(a).replace(/^v/,"").split(".").map(Number), pb=String(b).replace(/^v/,"").split(".").map(Number);
   for(let i=0;i<Math.max(pa.length,pb.length);i++){ const d=(pa[i]||0)-(pb[i]||0); if(d) return d; } return 0; }
