@@ -183,7 +183,7 @@ assert.ok(html.includes("https://api.piped.private.coffee"),
           "proven search instance present"); n++;
 assert.ok(html.includes('"https://com.cameron.ktvhost"'),
           "embed loads from app-ID origin"); n++;
-assert.ok(html.includes('APP_VERSION = "1.44"'), "version label current"); n++;
+assert.ok(html.includes('APP_VERSION = "1.45"'), "version label current"); n++;
 const embedPage = readFileSync(join(here, "yt-embed.html"), "utf8");
 assert.ok(embedPage.includes('APP_ORIGIN'), "embed sets origin identity"); n++;
 assert.ok(!/attempt === 2[\\s\\S]{0,80}plainFallback/.test(embedPage),
@@ -241,13 +241,41 @@ assert.ok(!/yt-dlp|youtube-dl|videoplayback|googlevideo/.test(html),
           "no download/rip endpoints"); n++;
 
 
-// Vocal percent (single source of truth, 1.44)
-eq(vocalGainsFromPercent(0, true), {mode:"stems", vocalGain:0, instGain:1, dry:0, wet:0});
-eq(vocalGainsFromPercent(100, true), {mode:"stems", vocalGain:1, instGain:1, dry:0, wet:0});
-eq(vocalGainsFromPercent(15, true).vocalGain, 0.15);
-eq(vocalGainsFromPercent(100, false), {mode:"centre", vocalGain:0, instGain:0, dry:1, wet:0});
-eq(vocalGainsFromPercent(0, false), {mode:"centre", vocalGain:0, instGain:0, dry:0, wet:0.9});
+// Vocal percent gain matrix (1.45 double-vocal / 100%-mute fix):
+// exactly one audible path at every percent, both modes.
+for (const pct of [0, 15, 50, 85, 100]) {
+  const st = vocalGainsFromPercent(pct, true);
+  eq([st.mode, st.path, st.vocalGain, st.instGain, st.dry, st.wet,
+      st.stemsAudible, st.originalAudible],
+     ["stems", "stems", pct/100, 1, 0, 0, true, false]);
+  const ce = vocalGainsFromPercent(pct, false);
+  eq([ce.mode, ce.path, ce.vocalGain, ce.instGain, ce.dry,
+      ce.stemsAudible, ce.originalAudible],
+     ["centre", "original", 0, 0, pct/100, false, true]);
+  assert.ok(Math.abs(ce.wet - (1-pct/100)*0.9) < 1e-9,
+            "centre wet at " + pct); n++;
+  // Never both paths, never neither path (silence bug).
+  assert.ok(st.stemsAudible !== st.originalAudible &&
+            ce.stemsAudible !== ce.originalAudible,
+            "single audible path at " + pct); n++;
+}
+// 100% stems = full singer + instrumental, NOT silence.
+eq(vocalGainsFromPercent(100, true).vocalGain, 1);
+eq(vocalGainsFromPercent(100, true).instGain, 1);
+// 0% stems = instrumental only, still audible.
+eq(vocalGainsFromPercent(0, true).instGain, 1);
 eq(vocalGainsFromPercent(150, true).vocalGain, 1);
+eq(vocalGainsFromPercent(-20, true).vocalGain, 0);
+// Source guards: no percent>=100 stem stop (the mute bug), original
+// silenced before stem sources start, gains set before start.
+assert.ok(!html.includes("vocalPercent >= 100"),
+          "stems never stopped at 100%"); n++;
+assert.ok(html.includes("dryGain.gain.value = 0") &&
+          html.indexOf("Silence the original BEFORE") <
+          html.indexOf("v.src.start"),
+          "original silenced before stems start"); n++;
+assert.ok(html.includes("gain.gain.value = gainValue"),
+          "stem gains set before start"); n++;
 eq(stemButtonLabel("missing", "none"), "Download AI vocal model (33 MB)");
 eq(stemButtonLabel("downloading:42", "none"), "Downloading AI model 42%");
 eq(stemButtonLabel("ready", "none"), "Separate vocals (AI)");
