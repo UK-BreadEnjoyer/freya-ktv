@@ -208,7 +208,7 @@ details.import-options summary{color:var(--muted);cursor:pointer;padding:6px 0}
 <body>
 <header>
   <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-    <h1>Freya <span>KTV</span> <small style="color:var(--muted);font-size:.95rem">v1.47</small></h1>
+    <h1>Freya <span>KTV</span> <small style="color:var(--muted);font-size:.95rem">v1.48</small></h1>
     <button class="btn" id="checkUpdateBtn" type="button">Check for updates</button>
     <span id="updateStatus" role="status" style="color:var(--muted)"></span>
     <span id="updateAction"></span>
@@ -370,6 +370,7 @@ details.import-options summary{color:var(--muted);cursor:pointer;padding:6px 0}
     <div class="row">
       <button class="ghost" id="stemBtn" type="button">Separate vocals (AI)</button>
       <p class="note" id="stemNote"></p>
+      <p class="note" id="routingNote"></p>
     </div>
     <h3>Playback</h3>
     <div class="row"><label>Key</label>
@@ -1150,10 +1151,34 @@ function vocalGainsFromPercent(percent, hasStems){
      + stems together is the echoing double-vocal bug. */
   if(hasStems)
     return { mode:"stems", path:"stems", vocalGain:p, instGain:1,
-             dry:0, wet:0, stemsAudible:true, originalAudible:false };
+             dry:0, wet:0, stemsAudible:true, originalAudible:false,
+             mediaMuted:true };
   return { mode:"centre", path:"original", vocalGain:0, instGain:0,
            dry:p, wet:(1-p)*0.9,
-           stemsAudible:false, originalAudible:true };
+           stemsAudible:false, originalAudible:true,
+           mediaMuted:false };
+}
+/* Full routing decision incl. the media element itself.
+   ROOT CAUSE of Cameron's double singer (28 Dec, 1.47): silencing
+   the original relied ONLY on dry/wet graph gains being 0, i.e. on
+   createMediaElementSource capturing the element's audio into the
+   graph. On his tablet the element kept playing direct at
+   media.volume 0.9 underneath the stems, so the percent only
+   changed the ADDED stem singer and a singer was always present.
+   Fix: in stems mode the element is HARD muted (muted + volume 0)
+   as well as graph gains 0 - belt and braces, either mechanism
+   alone is enough. Centre fallback unmutes (graph needs the
+   element); YouTube keeps the local element muted/paused. */
+function audioRouting(percent, hasStems, volumePercent, isYouTube){
+  const vol = Math.max(0, Math.min(100, volumePercent)) / 100;
+  if(isYouTube)
+    return { mode:"youtube", mediaMuted:true, mediaVolume:0,
+             vocalGain:0, instGain:0, dry:0, wet:0, masterGain:vol };
+  const g = vocalGainsFromPercent(percent, hasStems);
+  return { mode:g.mode, mediaMuted:g.mediaMuted,
+           mediaVolume:g.mediaMuted ? 0 : vol,
+           vocalGain:g.vocalGain, instGain:g.instGain,
+           dry:g.dry, wet:g.wet, masterGain:vol };
 }
 function micTogglePercent(percent, lastNonZero){
   if(percent > 0) return { percent: 0, lastNonZero: percent };
@@ -2463,6 +2488,7 @@ function playNext(){
   stopYt(); $("braveBtn").classList.add("hidden");
   $("npTitle").textContent = ""; $("npArtist").textContent = "";
   lyricsLines = []; lastLineIdx = -2; updateLyrics(true); updateIdle(); refreshVocalsBtn();
+  stemBuffers = null; stopStemNodes(); enforceMediaRouting();
 }
 function togglePlay(){
   if(!currentId){ playNext(); return; }
@@ -2483,8 +2509,13 @@ $("restartBtn").onclick = () => {
 };
 media.addEventListener("play", () => { setIcon($("playPauseBtn"),"pause"); initAudioGraph(); applyVocal(); syncStemPlayback(); showControls(); });
 media.addEventListener("pause", () => { setIcon($("playPauseBtn"),"play"); stopStemNodes(); showControls(); });
-media.addEventListener("seeked", () => { if(stemNodes) startStemNodes(); });
-media.addEventListener("ratechange", () => { if(stemNodes) startStemNodes(); });
+media.addEventListener("seeked", () => { enforceMediaRouting(); if(stemNodes) startStemNodes(); });
+media.addEventListener("ratechange", () => { enforceMediaRouting(); if(stemNodes) startStemNodes(); });
+/* If anything unmutes/raises the element in stems mode, re-mute. */
+media.addEventListener("volumechange", () => {
+  if(hasStemsForCurrent() && (!media.muted || media.volume > 0))
+    enforceMediaRouting();
+});
 media.addEventListener("ended", playNext);
 media.addEventListener("loadedmetadata", () => {
   const s = byId(currentId);
@@ -2519,7 +2550,9 @@ function setVolumePercent(p){
   volumePercent = stepPercent(p, 0);
   $("volumeVal").textContent = volumePercent + "%";
   $("barVolumeVal").textContent = volumePercent + "%";
-  media.volume = volumePercent/100;
+  /* Never unmute the original in stems mode: volume is the stem
+     master there. enforceMediaRouting sets element volume/mute. */
+  enforceMediaRouting();
   if(stemNodes) stemNodes.master.gain.value = volumePercent/100;
   if(isYt(byId(currentId))) ytCommand("volume", volumePercent);
 }
@@ -2752,6 +2785,31 @@ function initAudioGraph(){
 function hasStemsForCurrent(){
   return !!(stemBuffers && stemBuffers.songId === currentId);
 }
+/* HARD-mute the original element whenever stems are the song.
+   Graph gains alone did not silence it on Cameron's tablet
+   (element audio bypassed the graph), giving two singers.
+   Called on every routing transition + once a second from
+   syncStemPlayback, so nothing can quietly unmute it. */
+function enforceMediaRouting(){
+  const song = byId(currentId);
+  const r = audioRouting(vocalPercent, hasStemsForCurrent(),
+                         volumePercent, isYt(song));
+  if(media.muted !== r.mediaMuted) media.muted = r.mediaMuted;
+  if(Math.abs((media.volume || 0) - r.mediaVolume) > 0.001)
+    media.volume = r.mediaVolume;
+  const note = $("routingNote");
+  if(note){
+    note.textContent = !song ? "" :
+      r.mode === "stems"
+        ? "Audio: AI stems only, original muted. Singer " +
+          vocalPercent + "%."
+        : r.mode === "centre"
+          ? "Audio: original with centre vocal cut. Singer " +
+            vocalPercent + "%."
+          : "Audio: YouTube stream.";
+  }
+  return r;
+}
 function stopStemNodes(){
   stemGeneration++;
   if(!stemNodes) return;
@@ -2766,7 +2824,9 @@ function startStemNodes(){
   if(!audioCtx || !hasStemsForCurrent() || media.paused) return;
   stopStemNodes();
   const gen = stemGeneration;
-  /* Silence the original BEFORE stem sources start: one path only. */
+  /* Silence the original BEFORE stem sources start: one path only.
+     Hard mute the element itself, not just graph gains. */
+  enforceMediaRouting();
   if(dryGain) dryGain.gain.value = 0;
   if(wetGain) wetGain.gain.value = 0;
   const g = vocalGainsFromPercent(vocalPercent, true);
@@ -2794,6 +2854,7 @@ function startStemNodes(){
   stemStartOffset = offset;
 }
 function syncStemPlayback(){
+  enforceMediaRouting(); // 1s guard: original can never leak back
   if(!hasStemsForCurrent()){ stopStemNodes(); return; }
   if(media.paused){ stopStemNodes(); return; }
   if(!stemNodes){ startStemNodes(); return; }
@@ -3017,7 +3078,10 @@ $("stemBtn").onclick = async () => {
   refreshStemUi();
 };
 function applyVocal(){
-  if(!audioCtx) return;
+  /* Element hard-mute FIRST, even if the graph failed to build:
+     stems mode must never leave the original audible. */
+  enforceMediaRouting();
+  if(!audioCtx || !dryGain || !wetGain) return;
   const g = vocalGainsFromPercent(vocalPercent, hasStemsForCurrent());
   /* Original path gains first: in stems mode this silences the media
      element (dry=wet=0) so it can never double the stem vocal. */
@@ -3407,7 +3471,7 @@ window.addEventListener("message", e => {
 
 
 /* ---------- App updates (public GitHub repo, no token) ---------- */
-const APP_VERSION = "1.47", APP_VERSION_CODE = 48;
+const APP_VERSION = "1.48", APP_VERSION_CODE = 49;
 const UPDATE_REPO = "UK-BreadEnjoyer/freya-ktv";
 function cmpVer(a,b){ const pa=String(a).replace(/^v/,"").split(".").map(Number), pb=String(b).replace(/^v/,"").split(".").map(Number);
   for(let i=0;i<Math.max(pa.length,pb.length);i++){ const d=(pa[i]||0)-(pb[i]||0); if(d) return d; } return 0; }
