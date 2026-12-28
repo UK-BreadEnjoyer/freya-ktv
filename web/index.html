@@ -153,7 +153,7 @@ input[type=range]{accent-color:var(--orange);padding:0;border:none;background:tr
 <body>
 <header>
   <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-    <h1>Freya <span>KTV</span> <small style="color:var(--muted);font-size:.95rem">v1.39</small></h1>
+    <h1>Freya <span>KTV</span> <small style="color:var(--muted);font-size:.95rem">v1.40</small></h1>
     <button class="btn" id="checkUpdateBtn" type="button">Check for updates</button>
     <span id="updateStatus" role="status" style="color:var(--muted)"></span>
     <span id="updateAction"></span>
@@ -334,6 +334,7 @@ input[type=range]{accent-color:var(--orange);padding:0;border:none;background:tr
       <button class="ghost" id="editMetaBtn" type="button">Edit name / artist</button>
       <button class="ghost hidden" id="braveBtn" type="button">Open in Brave</button>
       <button class="ghost hidden" id="copyLinkBtn" type="button">Copy YouTube link</button>
+      <button class="ghost" id="companionBtn" type="button">Copy Now Playing screen link</button>
       <p class="note" id="rateNote">Key +/- changes playback rate (tempo follows pitch).</p>
     </div>
   </aside>
@@ -726,6 +727,18 @@ function historyList(history){
       playCount:e.playCount || 0, lastPlayed:e.lastPlayed || "" }))
     .sort((a,b) => String(b.lastPlayed).localeCompare(String(a.lastPlayed)));
 }
+function companionStatus(current, queueSongs, playing, positionSec, durationSec, iso){
+  const clean = x => x ? { title: String(x.title || ""), artist: String(x.artist || "") } : null;
+  return {
+    nowPlaying: current ? Object.assign(clean(current), {
+      playing: !!playing,
+      positionSec: Math.max(0, Math.floor(positionSec || 0)),
+      durationSec: Math.max(0, Math.floor(durationSec || 0))
+    }) : null,
+    queue: (queueSongs || []).filter(Boolean).map(clean),
+    updatedAt: iso || new Date().toISOString()
+  };
+}
 /*PURE_END*/
 
 /* ---------- State ---------- */
@@ -858,6 +871,15 @@ function syncCatalogue(){
       id: s.id, title: s.title, artist: s.artist, language: s.language }))));
   } catch(e){}
 }
+function syncCompanion(){
+  try {
+    const cur = byId(currentId);
+    bridge()?.setStatus?.(JSON.stringify(companionStatus(
+      cur, queue.map(id => byId(id)), !!(cur && isPlayingNow()),
+      cur ? currentTimeSec() : 0, cur ? currentDurationSec() : 0)));
+  } catch(e){}
+}
+setInterval(syncCompanion, 2000);
 function refreshQr(){
   const { url, code } = serverInfo();
   const qr = "https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=" + encodeURIComponent(url);
@@ -1201,7 +1223,7 @@ function refreshNextBanner(){
   $("nextBanner").style.display = next ? "" : "none";
 }
 function renderQueue(){
-  refreshNextBanner();
+  refreshNextBanner(); syncCompanion();
   queue = queue.filter(id => byId(id));
   if(!queue.length){ $("queueList").innerHTML = '<div class="empty">Queue is empty.</div>'; renderPlayerQueue(); return; }
   $("queueList").innerHTML = queue.map((id,i) => {
@@ -2214,6 +2236,12 @@ function openInBrave(url){
   } catch(e){}
   window.open(url, "_blank", "noopener");
 }
+$("companionBtn").onclick = async () => {
+  const { url } = serverInfo();
+  const link = url.replace(/\/?(\?.*)?$/, "/now");
+  try { await navigator.clipboard.writeText(link); toast("Now Playing link copied: " + link); }
+  catch(e){ toast(link); }
+};
 $("copyLinkBtn").onclick = async () => {
   const song = byId(currentId);
   if(!isYt(song)) return;
@@ -2520,7 +2548,7 @@ window.addEventListener("message", e => {
 
 
 /* ---------- App updates (public GitHub repo, no token) ---------- */
-const APP_VERSION = "1.39", APP_VERSION_CODE = 40;
+const APP_VERSION = "1.40", APP_VERSION_CODE = 41;
 const UPDATE_REPO = "UK-BreadEnjoyer/freya-ktv";
 function cmpVer(a,b){ const pa=String(a).replace(/^v/,"").split(".").map(Number), pb=String(b).replace(/^v/,"").split(".").map(Number);
   for(let i=0;i<Math.max(pa.length,pb.length);i++){ const d=(pa[i]||0)-(pb[i]||0); if(d) return d; } return 0; }
