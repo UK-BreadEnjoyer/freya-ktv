@@ -195,7 +195,7 @@ details.import-options summary{color:var(--muted);cursor:pointer;padding:6px 0}
 <body>
 <header>
   <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-    <h1>Freya <span>KTV</span> <small style="color:var(--muted);font-size:.95rem">v1.44</small></h1>
+    <h1>Freya <span>KTV</span> <small style="color:var(--muted);font-size:.95rem">v1.45</small></h1>
     <button class="btn" id="checkUpdateBtn" type="button">Check for updates</button>
     <span id="updateStatus" role="status" style="color:var(--muted)"></span>
     <span id="updateAction"></span>
@@ -1122,10 +1122,17 @@ function stepPercent(current, delta){
    Mic off = 0%, mic on = restore previous percent. */
 function vocalGainsFromPercent(percent, hasStems){
   const p = Math.max(0, Math.min(100, percent)) / 100;
+  /* Exactly ONE audible path. With stems, the stems are the song at
+     every percent including 100 (vocal p + instrumental 1) and the
+     original media element is silenced (dry=wet=0). Without stems,
+     only the original plays, centre-processed. Never both: original
+     + stems together is the echoing double-vocal bug. */
   if(hasStems)
-    return { mode:"stems", vocalGain:p, instGain:1, dry:0, wet:0 };
-  return { mode:"centre", vocalGain:0, instGain:0,
-           dry:p, wet:(1-p)*0.9 };
+    return { mode:"stems", path:"stems", vocalGain:p, instGain:1,
+             dry:0, wet:0, stemsAudible:true, originalAudible:false };
+  return { mode:"centre", path:"original", vocalGain:0, instGain:0,
+           dry:p, wet:(1-p)*0.9,
+           stemsAudible:false, originalAudible:true };
 }
 function micTogglePercent(percent, lastNonZero){
   if(percent > 0) return { percent: 0, lastNonZero: percent };
@@ -2310,7 +2317,7 @@ async function playSong(song){
   }
   buildLyricsLines(song);
   try { if(!isYt(song)) bridge()?.stemTouch?.(stemKeyFor(song)); } catch(e){}
-  refreshStemUi(); refreshVocalsBtn();
+  refreshStemUi(); refreshVocalsBtn(); applyVocal();
   updateIdle(); renderAll();
   ensureLyrics(song).then(() => analyseLocalAudio(song));
   if(!isYt(song)){
@@ -2345,7 +2352,7 @@ $("restartBtn").onclick = () => {
   else media.play().catch(()=>{});
   showControls();
 };
-media.addEventListener("play", () => { setIcon($("playPauseBtn"),"pause"); initAudioGraph(); syncStemPlayback(); showControls(); });
+media.addEventListener("play", () => { setIcon($("playPauseBtn"),"pause"); initAudioGraph(); applyVocal(); syncStemPlayback(); showControls(); });
 media.addEventListener("pause", () => { setIcon($("playPauseBtn"),"play"); stopStemNodes(); showControls(); });
 media.addEventListener("seeked", () => { if(stemNodes) startStemNodes(); });
 media.addEventListener("ratechange", () => { if(stemNodes) startStemNodes(); });
@@ -2593,6 +2600,7 @@ let audioCtx = null, dryGain = null, wetGain = null;
 let stemBuffers = null;      // {songId, vocal, inst}
 let stemNodes = null;        // {vocalSrc, instSrc, vocalGain, instGain, master}
 let stemStartCtx = 0, stemStartOffset = 0, stemLoadingFor = null;
+let stemGeneration = 0; // stale stem sets can never overlap a new set
 function initAudioGraph(){
   if(audioCtx) { audioCtx.resume().catch(()=>{}); return; }
   try {
@@ -2614,39 +2622,48 @@ function hasStemsForCurrent(){
   return !!(stemBuffers && stemBuffers.songId === currentId);
 }
 function stopStemNodes(){
+  stemGeneration++;
   if(!stemNodes) return;
-  for(const src of [stemNodes.vocalSrc, stemNodes.instSrc]){
-    try { src.stop(); } catch(e){}
-    try { src.disconnect(); } catch(e){}
+  const nodes = stemNodes; stemNodes = null;
+  for(const node of [nodes.vocalSrc, nodes.instSrc,
+                     nodes.vocalGain, nodes.instGain, nodes.master]){
+    try { if(node.stop) node.stop(); } catch(e){}
+    try { node.disconnect(); } catch(e){}
   }
-  stemNodes = null;
 }
 function startStemNodes(){
   if(!audioCtx || !hasStemsForCurrent() || media.paused) return;
   stopStemNodes();
+  const gen = stemGeneration;
+  /* Silence the original BEFORE stem sources start: one path only. */
+  if(dryGain) dryGain.gain.value = 0;
+  if(wetGain) wetGain.gain.value = 0;
+  const g = vocalGainsFromPercent(vocalPercent, true);
   const master = audioCtx.createGain();
   master.gain.value = volumePercent/100;
   master.connect(audioCtx.destination);
-  const mk = (buffer) => {
+  const mk = (buffer, gainValue) => {
     const src = audioCtx.createBufferSource();
     src.buffer = buffer;
     src.playbackRate.value = media.playbackRate || 1;
     const gain = audioCtx.createGain();
+    gain.gain.value = gainValue; // set before start, never full-blast
     src.connect(gain); gain.connect(master);
     return {src, gain};
   };
-  const v = mk(stemBuffers.vocal), i = mk(stemBuffers.inst);
+  const v = mk(stemBuffers.vocal, g.vocalGain);
+  const i = mk(stemBuffers.inst, g.instGain);
   stemNodes = {vocalSrc:v.src, instSrc:i.src, vocalGain:v.gain,
                instGain:i.gain, master};
   const offset = Math.max(0, Math.min(media.currentTime || 0,
                                       stemBuffers.vocal.duration - 0.05));
+  if(gen !== stemGeneration){ stopStemNodes(); return; }
   v.src.start(0, offset); i.src.start(0, offset);
   stemStartCtx = audioCtx.currentTime;
   stemStartOffset = offset;
-  applyVocal();
 }
 function syncStemPlayback(){
-  if(vocalPercent >= 100 || !hasStemsForCurrent()){ stopStemNodes(); return; }
+  if(!hasStemsForCurrent()){ stopStemNodes(); return; }
   if(media.paused){ stopStemNodes(); return; }
   if(!stemNodes){ startStemNodes(); return; }
   const expected = stemStartOffset +
@@ -2818,12 +2835,18 @@ $("stemBtn").onclick = async () => {
 function applyVocal(){
   if(!audioCtx) return;
   const g = vocalGainsFromPercent(vocalPercent, hasStemsForCurrent());
+  /* Original path gains first: in stems mode this silences the media
+     element (dry=wet=0) so it can never double the stem vocal. */
   dryGain.gain.value = g.dry;
   wetGain.gain.value = g.wet;
-  if(g.mode === "stems" && vocalPercent < 100){
+  if(g.mode === "stems"){
+    /* Stems are the song at EVERY percent: 100 = full singer +
+       instrumental, 0 = instrumental only. Never stop stems at 100
+       while the original is muted - that was total silence. */
     if(stemNodes){
       stemNodes.vocalGain.gain.value = g.vocalGain;
       stemNodes.instGain.gain.value = g.instGain;
+      stemNodes.master.gain.value = volumePercent/100;
     } else syncStemPlayback();
   } else stopStemNodes();
 }
@@ -3192,7 +3215,7 @@ window.addEventListener("message", e => {
 
 
 /* ---------- App updates (public GitHub repo, no token) ---------- */
-const APP_VERSION = "1.44", APP_VERSION_CODE = 45;
+const APP_VERSION = "1.45", APP_VERSION_CODE = 46;
 const UPDATE_REPO = "UK-BreadEnjoyer/freya-ktv";
 function cmpVer(a,b){ const pa=String(a).replace(/^v/,"").split(".").map(Number), pb=String(b).replace(/^v/,"").split(".").map(Number);
   for(let i=0;i<Math.max(pa.length,pb.length);i++){ const d=(pa[i]||0)-(pb[i]||0); if(d) return d; } return 0; }
