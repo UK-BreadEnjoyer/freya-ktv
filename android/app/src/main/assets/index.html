@@ -54,10 +54,12 @@ main{display:grid;grid-template-columns:210px 1fr 320px;gap:14px;padding:14px;al
 .empty{color:var(--muted);padding:24px;text-align:center;border:1px dashed var(--line);border-radius:14px}
 #status{color:var(--muted);font-size:.9rem;margin-top:8px;min-height:1.2em}
 /* Player */
-#player{position:fixed;inset:0;background:#000;z-index:50;display:none}
+#player{position:fixed;inset:0;background:#000;z-index:50;display:none;overflow:hidden}
 #player.open{display:block}
 #media{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
-#playerShade{position:absolute;inset:0;background:linear-gradient(transparent 22%,rgba(0,0,0,.55) 55%,rgba(0,0,0,.94));pointer-events:none}
+/* 1.63: full-screen shade softened (was .94 at bottom, doubled
+   with the lyric scrim into a near-black band). Smooth only. */
+#playerShade{position:absolute;inset:0;background:linear-gradient(transparent 30%,rgba(0,0,0,.26) 62%,rgba(0,0,0,.6));pointer-events:none}
 #qrBox{position:absolute;top:16px;right:16px;z-index:5;background:#fff;color:#000;border-radius:14px;padding:10px;text-align:center;max-width:190px}
 #qrBox img{width:150px;height:150px;display:block}
 #qrBox .qr-url{display:none}
@@ -72,9 +74,16 @@ main{display:grid;grid-template-columns:210px 1fr 320px;gap:14px;padding:14px;al
 #nowPlaying b{font-size:1.3rem;display:block}
 #nowPlaying span{color:#ddd}
 #lyricsBox{position:absolute;left:2vw;right:2vw;bottom:104px;height:300px;z-index:4;pointer-events:auto;touch-action:none;cursor:grab;text-shadow:0 2px 10px #000,0 0 24px #000}
-/* 1.51 contrast: dark scrim behind both lyric rows so white
-   unsung text reads over any video (Cameron: too dark). */
-#lyricsBox::before{content:"";position:absolute;left:-2vw;right:-2vw;bottom:-46px;height:calc(100% + 46px);z-index:-1;pointer-events:none;background:linear-gradient(transparent,rgba(0,0,0,.62) 34%,rgba(0,0,0,.86))}
+/* 1.51 contrast scrim, 1.63 full-bleed (Cameron photo 31 Dec:
+   visible black rectangle inset from the edges, video lost
+   inside it). Lyric box position/bounds unchanged, so lyrics
+   still clear the bottom bar; the gradient itself now reaches
+   the left edge, right edge and bottom of the screen (behind
+   the bar, z-index:-1), starts transparent well above the top
+   lyric row, and softens toward the side edges/corners via
+   mask. No hard rectangle edge anywhere. Bottom offset must
+   match the #lyricsBox bottom clamp in the TV polish block. */
+#lyricsBox::before{content:"";position:absolute;left:50%;width:100vw;transform:translateX(-50%);bottom:calc(-1 * clamp(118px,15vh,168px));height:calc(100% + clamp(118px,15vh,168px) + 18vh);z-index:-1;pointer-events:none;background:linear-gradient(transparent,rgba(0,0,0,.16) 32%,rgba(0,0,0,.5) 60%,rgba(0,0,0,.78));-webkit-mask-image:linear-gradient(90deg,rgba(0,0,0,.55),#000 12%,#000 88%,rgba(0,0,0,.55));mask-image:linear-gradient(90deg,rgba(0,0,0,.55),#000 12%,#000 88%,rgba(0,0,0,.55))}
 #curRoman,#nextRoman{display:none}
 /* 1.50: current, next and previous lines are EXACTLY the same size
    (Cameron: no smaller preview line, no size change). Left slot sits
@@ -472,7 +481,7 @@ body.tv-mode .home-tile .tile-label{font-size:2.3rem}
 </head>
 <body>
 <header>
-  <h1>FREYA <span>KTV</span> <small style="color:var(--muted);font-size:.95rem">v1.62</small></h1>
+  <h1>FREYA <span>KTV</span> <small style="color:var(--muted);font-size:.95rem">v1.63</small></h1>
   <button class="btn" id="checkUpdateBtn" type="button">Check for updates</button>
   <span id="updateStatus" role="status" style="color:var(--muted)"></span>
   <span id="updateAction"></span>
@@ -5981,7 +5990,7 @@ window.addEventListener("message", e => {
 
 
 /* ---------- App updates (public GitHub repo, no token) ---------- */
-const APP_VERSION = "1.62", APP_VERSION_CODE = 63;
+const APP_VERSION = "1.63", APP_VERSION_CODE = 64;
 const UPDATE_REPO = "UK-BreadEnjoyer/freya-ktv";
 function cmpVer(a,b){ const pa=String(a).replace(/^v/,"").split(".").map(Number), pb=String(b).replace(/^v/,"").split(".").map(Number);
   for(let i=0;i<Math.max(pa.length,pb.length);i++){ const d=(pa[i]||0)-(pb[i]||0); if(d) return d; } return 0; }

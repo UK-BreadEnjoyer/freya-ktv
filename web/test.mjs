@@ -183,7 +183,7 @@ assert.ok(html.includes("https://api.piped.private.coffee"),
           "proven search instance present"); n++;
 assert.ok(html.includes('"https://com.cameron.ktvhost"'),
           "embed loads from app-ID origin"); n++;
-assert.ok(html.includes('APP_VERSION = "1.62"'), "version label current"); n++;
+assert.ok(html.includes('APP_VERSION = "1.63"'), "version label current"); n++;
 const embedPage = readFileSync(join(here, "yt-embed.html"), "utf8");
 assert.ok(embedPage.includes('APP_ORIGIN'), "embed sets origin identity"); n++;
 assert.ok(!/attempt === 2[\\s\\S]{0,80}plainFallback/.test(embedPage),
@@ -926,11 +926,11 @@ eq(ARTIST_LANG_CHIPS, ["All","CN","HK","KR","JP","EN","Other"]);
             html.includes("runYtSearch(q)"), "live search as typing"); n++;
 }
 // Version strings
-assert.ok(html.includes("v1.62") && html.includes('APP_VERSION = "1.62"') &&
-          html.includes("APP_VERSION_CODE = 63"), "1.62 version strings"); n++;
+assert.ok(html.includes("v1.63") && html.includes('APP_VERSION = "1.63"') &&
+          html.includes("APP_VERSION_CODE = 64"), "1.63 version strings"); n++;
 const gradle152 = readFileSync(join(here, "../android/app/build.gradle"), "utf8");
-assert.ok(gradle152.includes("versionCode 63") &&
-          gradle152.includes('versionName "1.62"'), "gradle 1.62 vc63"); n++;
+assert.ok(gradle152.includes("versionCode 64") &&
+          gradle152.includes('versionName "1.63"'), "gradle 1.63 vc64"); n++;
 console.log("1.53 batch: " + n + " assertions total");
 
 // 1.53 centre cut: p=1 identity, p=0 side only, routing modes.
@@ -1268,3 +1268,36 @@ eq(removeCurrentPlan(null),{action:"idle",nextId:null});
 assert.ok(html.includes('data-qcurrent="remove"') &&
           html.includes("removeCurrentSong"),"current X wired"); n++;
 console.log("1.62 tests ok, " + n + " assertions total");
+
+// 1.63: lyric scrim full-bleed, no hard rectangle (Cameron photo:
+// black box inset from edges). Gradient reaches left/right/bottom,
+// transparent at top, corners softened, lyric bounds unchanged.
+{
+  const scrim = html.match(/#lyricsBox::before\{[^}]*\}/)[0];
+  assert.ok(scrim.includes("width:100vw") &&
+            scrim.includes("left:50%") &&
+            scrim.includes("translateX(-50%)"),
+            "scrim reaches both screen edges"); n++;
+  assert.ok(scrim.includes("bottom:calc(-1 * clamp(118px,15vh,168px))"),
+            "scrim reaches screen bottom"); n++;
+  assert.ok(scrim.includes("linear-gradient(transparent,"),
+            "scrim transparent at top, no hard top edge"); n++;
+  assert.ok(scrim.includes("mask-image:linear-gradient(90deg,rgba(0,0,0,.55)"),
+            "corners/side edges softened"); n++;
+  assert.ok(!scrim.includes("left:-2vw") && !scrim.includes("bottom:-46px"),
+            "old inset rectangle gone"); n++;
+  // Lyric area itself unmoved: still clears the bottom bar.
+  assert.ok(html.includes("#lyricsBox{left:clamp(18px,3.5vw,64px);right:clamp(18px,3.5vw,64px);\n  bottom:clamp(118px,15vh,168px)}"),
+            "lyric bounds unchanged"); n++;
+  // Full-screen shade softened, no doubled near-black band.
+  assert.ok(html.includes("rgba(0,0,0,.6))") &&
+            !html.includes("rgba(0,0,0,.94)"),
+            "player shade softened"); n++;
+  assert.ok(html.includes("#player{position:fixed;inset:0;background:#000;z-index:50;display:none;overflow:hidden}"),
+            "full-bleed scrim cannot scroll player"); n++;
+  // Lyrics still pop: white + shadow, both slots + countdown intact.
+  assert.ok(html.includes("color:#ffffff;-webkit-text-fill-color:#ffffff") &&
+            html.includes('id="lineLeft"') && html.includes('id="lineRight"') &&
+            html.includes('id="cueBar"'), "slots + countdown intact"); n++;
+}
+console.log("1.63 tests ok, " + n + " assertions total");
