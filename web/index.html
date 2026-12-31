@@ -506,7 +506,7 @@ body.tv-mode .home-tile .tile-label{font-size:2.3rem}
 </head>
 <body>
 <header>
-  <h1>FREYA <span>KTV</span> <small style="color:var(--muted);font-size:.95rem">v1.66</small></h1>
+  <h1>FREYA <span>KTV</span> <small style="color:var(--muted);font-size:.95rem">v1.67</small></h1>
   <button class="btn" id="checkUpdateBtn" type="button">Check for updates</button>
   <span id="updateStatus" role="status" style="color:var(--muted)"></span>
   <span id="updateAction"></span>
@@ -1080,11 +1080,6 @@ function normalizeYtResults(data){
   return out;
 }
 function stemButtonLabel(modelState, stemState){
-  if(modelState === "missing") return "Download AI vocal model (33 MB)";
-  if(modelState && modelState.startsWith("downloading"))
-    return "Downloading AI model " + (modelState.split(":")[1] || "0") + "%";
-  if(modelState && modelState.startsWith("error"))
-    return "AI model download failed - tap to retry";
   if(stemState === "ready") return "Vocals ready";
   if(stemState && stemState.startsWith("processing")){
     const parts = stemState.split(":");
@@ -1097,15 +1092,12 @@ function stemButtonLabel(modelState, stemState){
   return "Separate vocals";
 }
 /* What a Separate tap does. NEVER disabled/dead: every state has a
-   responsive action + plain status. Another song separating means
-   this tap QUEUES (native start() silently dropping the job while
-   busy was the 1.51 dead button). */
+   responsive action + plain status. With no engine plugged in
+   (1.67 stub) the tap says so plainly; existing stems still play. */
 function stemJobAction(modelState, stemState, queued, otherBusy){
-  if(modelState === "missing" || (modelState && modelState.startsWith("error")))
-    return { action:"download-model", disabled:false };
-  if(modelState && modelState.startsWith("downloading"))
-    return { action:"wait-model", disabled:false };
   if(stemState === "ready") return { action:"ready", disabled:false };
+  if(modelState !== "ready")
+    return { action:"unavailable", disabled:false };
   if(stemState && stemState.startsWith("processing"))
     return { action:"cancel", disabled:false };
   if(queued) return { action:"queued", disabled:false };
@@ -1701,13 +1693,6 @@ function sweepProgress(markers, t, lineEnd){
       return Math.min(1, Math.max(0, (t - start) / (end - start)));
     return t >= start ? 1 : 0;
   });
-}
-/* Separation provider choice from on-device benchmark timings:
-   NNAPI (GPU/NPU) only when clearly faster than XNNPACK CPU. */
-function sepProviderChoice(nnapiMs, xnnMs){
-  if(!(nnapiMs > 0) || !isFinite(nnapiMs)) return "xnnpack";
-  if(!(xnnMs > 0) || !isFinite(xnnMs)) return "nnapi";
-  return nnapiMs < xnnMs * 0.85 ? "nnapi" : "xnnpack";
 }
 /* Separation watchdog: stuck when percent has not moved for 90s. */
 function stemWatchdogStuck(lastChangeAt, now, percent){
@@ -5345,7 +5330,7 @@ async function loadStemBuffers(song){
 function separateButtonText(song){
   if(!song || isStreamSong(song) || !bridge()?.stemStatus)
     return "Separate vocals";
-  const modelState = bridge().stemModelStatus?.() || "missing";
+  const modelState = bridge().stemModelStatus?.() || "unavailable";
   const st = stemQueueState(song);
   if(st === "queued"){
     const pos = stemQueue.findIndex(x => x.song.id === song.id);
@@ -5363,7 +5348,7 @@ function refreshStemUi(){
   note.style.display = local ? "" : "none";
   if(cancelBtn) cancelBtn.classList.add("hidden");
   if(!local) return;
-  const modelState = bridge().stemModelStatus?.() || "missing";
+  const modelState = bridge().stemModelStatus?.() || "unavailable";
   const stemState = bridge().stemStatus(stemKeyFor(song));
   const queued = stemQueuedKeys.has(stemKeyFor(song));
   btn.textContent = separateButtonText(song);
@@ -5375,7 +5360,7 @@ function refreshStemUi(){
       ? (plainSepError(stemState) === "cancelled"
           ? "Separation cancelled" : plainSepError(stemState))
     : busy ? btn.textContent
-    : modelState !== "ready" ? stemButtonLabel(modelState, stemState)
+    : modelState !== "ready" ? "Separation not available yet"
     : "";
   const timing = $("sepTimingNote");
   if(timing){
@@ -5464,36 +5449,28 @@ function enqueueSeparation(song, priority){
   return "queued";
 }
 function autoSeparate(song, priority){
-  if(!aiSepAuto) return; // 1.59: off by default, centre cut is main
-  if(!song || isStreamSong(song) || !bridge()?.stemStatus) return;
-  if(bridge().stemModelStatus?.() !== "ready") return; // never auto-download
-  const key = stemKeyFor(song);
-  if(key !== song.id && bridge().stemStatus(song.id) === "ready"){
-    song.stemKey = song.id; idbPut(song).catch(()=>{}); return;
-  }
-  const st = bridge().stemStatus(key);
-  if(st === "ready" || String(st).startsWith("processing")) return;
-  enqueueSeparation(song, priority == null ? 0 : priority);
+  /* Auto-separation removed in 1.67 with the old engine. The
+     Settings toggle and this hook stay so Cameron's engine can
+     re-enable it here: check aiSepAuto + stemModelStatus() ===
+     "ready", then enqueueSeparation(song, priority). */
+  return;
 }
-/* Manual Separate tap: ALWAYS does something visible. Model ->
-   download; this song processing -> status (+ Cancel button);
+/* Manual Separate tap: ALWAYS does something visible. No engine
+   -> plain "not available yet"; processing -> status (+ Cancel);
    another song busy -> queued; ready -> status. Never the old
    silent native drop. */
 function requestSeparation(song){
   if(!song || isStreamSong(song)) return;
   if(!bridge()?.stemStatus){ toast("Separate vocals needs the Android app."); return; }
   const key = stemKeyFor(song);
-  const modelState = bridge().stemModelStatus?.() || "missing";
+  const modelState = bridge().stemModelStatus?.() || "unavailable";
   const stemState = String(bridge().stemStatus(key) || "none");
   const queued = stemQueuedKeys.has(key);
   const busy = nativeBusyKey();
   const otherBusy = (!!busy && busy !== key) || stemProcessing;
   const { action } = stemJobAction(modelState, stemState, queued, otherBusy);
-  if(action === "download-model"){
-    bridge().stemDownloadModel?.();
-    toast("Downloading AI vocal model");
-  } else if(action === "wait-model"){
-    toast(stemButtonLabel(modelState, stemState));
+  if(action === "unavailable"){
+    toast("Separation not available yet");
   } else if(action === "ready"){
     toast("Vocals ready: " + song.title);
     if(song.id === currentId) loadStemBuffers(song);
@@ -6389,7 +6366,7 @@ window.addEventListener("message", e => {
 
 
 /* ---------- App updates (public GitHub repo, no token) ---------- */
-const APP_VERSION = "1.66", APP_VERSION_CODE = 67;
+const APP_VERSION = "1.67", APP_VERSION_CODE = 68;
 const UPDATE_REPO = "UK-BreadEnjoyer/freya-ktv";
 function cmpVer(a,b){ const pa=String(a).replace(/^v/,"").split(".").map(Number), pb=String(b).replace(/^v/,"").split(".").map(Number);
   for(let i=0;i<Math.max(pa.length,pb.length);i++){ const d=(pa[i]||0)-(pb[i]||0); if(d) return d; } return 0; }

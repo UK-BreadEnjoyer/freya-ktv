@@ -157,3 +157,26 @@ instrumental stems cached per song (WAV, ~10 MB/min each). Vocal cut
 dial = separated singer level. Centre-channel fallback without stems.
 YouTube streams unchanged (no audio access). APK now ~32 MB (ONNX
 Runtime arm64 + armv7). versionCode 33, release v1.32.
+
+## 1.67 — Separation engine removed, hook left for Cameron
+The UVR MDX-Net / ONNX separation engine, model download and
+auto-separation were removed. Buttons, queue, progress/cancel,
+stem cache and stem playback routing all stay; existing stems
+from older versions still play. Separate taps report
+"Separation not available yet" until an engine is plugged in.
+
+### Adding your own separation engine
+1. Implement `SeparationEngine`
+   (`android/app/src/main/java/com/cameron/ktvhost/SeparationEngine.java`)
+   — the contract is documented in that file: song file in,
+   vocal + instrumental stem files out, progress + cancel.
+   Or write your code inside `StubSeparationEngine` and return
+   `true` from `isAvailable()`.
+2. Swap the one line in `StemSeparator`'s constructor:
+   `new StubSeparationEngine()` -> your engine.
+3. Reuse the helpers: `StemSeparator.decodeTo44100Stereo(file,
+   cancellation)` for stereo float PCM, `StemSeparator.AacWriter`
+   / `WavWriter` for writing stems.
+4. Optional: re-enable auto-separation in `autoSeparate()` in
+   `web/index.html` (hook comment there); the Settings
+   "AI separation" toggle already stores the preference.
