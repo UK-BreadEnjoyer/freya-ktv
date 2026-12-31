@@ -183,7 +183,7 @@ assert.ok(html.includes("https://api.piped.private.coffee"),
           "proven search instance present"); n++;
 assert.ok(html.includes('"https://com.cameron.ktvhost"'),
           "embed loads from app-ID origin"); n++;
-assert.ok(html.includes('APP_VERSION = "1.68"'), "version label current"); n++;
+assert.ok(html.includes('APP_VERSION = "1.69"'), "version label current"); n++;
 const embedPage = readFileSync(join(here, "yt-embed.html"), "utf8");
 assert.ok(embedPage.includes('APP_ORIGIN'), "embed sets origin identity"); n++;
 assert.ok(!/attempt === 2[\\s\\S]{0,80}plainFallback/.test(embedPage),
@@ -915,11 +915,11 @@ eq(ARTIST_LANG_CHIPS, ["All","CN","HK","KR","JP","EN","Other"]);
             html.includes("runYtSearch(q)"), "live search as typing"); n++;
 }
 // Version strings
-assert.ok(html.includes("v1.68") && html.includes('APP_VERSION = "1.68"') &&
-          html.includes("APP_VERSION_CODE = 69"), "1.68 version strings"); n++;
+assert.ok(html.includes("v1.69") && html.includes('APP_VERSION = "1.69"') &&
+          html.includes("APP_VERSION_CODE = 70"), "1.69 version strings"); n++;
 const gradle152 = readFileSync(join(here, "../android/app/build.gradle"), "utf8");
-assert.ok(gradle152.includes("versionCode 69") &&
-          gradle152.includes('versionName "1.68"'), "gradle 1.68 vc69"); n++;
+assert.ok(gradle152.includes("versionCode 70") &&
+          gradle152.includes('versionName "1.69"'), "gradle 1.69 vc70"); n++;
 console.log("1.53 batch: " + n + " assertions total");
 
 // 1.53 centre cut: p=1 identity, p=0 side only, routing modes.
@@ -1450,7 +1450,7 @@ console.log("1.65 tests ok, " + n + " assertions total");
   assert.ok(html.includes("createDynamicsCompressor"),"limiter");n++;
   assert.ok(html.includes("analyseCentreMakeup("),"makeup measured on load");n++;
 }
-console.log("1.68 tests ok, "+n+" assertions total");
+console.log("1.69 tests ok, "+n+" assertions total");
 
 // ---- Controller mode + centre-cut paths + romanisation +
 //      separation method/batch (same build) ----
