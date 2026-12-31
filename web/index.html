@@ -452,6 +452,12 @@ body.tv-mode .home-tile .tile-label{font-size:2.3rem}
   text-shadow:0 2px 10px rgba(0,0,0,.7);overflow-wrap:anywhere}
 .song-card .artist{color:rgba(255,255,255,.92);font-weight:700;margin-top:2px;
   text-shadow:0 1px 8px rgba(0,0,0,.7);overflow-wrap:anywhere}
+.stem-badge{position:absolute;top:12px;left:12px;z-index:2;width:34px;height:34px;
+  border-radius:50%;background:#141a22;box-shadow:0 4px 14px rgba(0,0,0,.55);
+  display:flex;align-items:center;justify-content:center;pointer-events:none}
+.stem-badge svg{width:26px;height:26px;display:block}
+.queue-item .stem-badge{position:static;flex:none;width:28px;height:28px}
+.queue-item .stem-badge svg{width:21px;height:21px}
 .song-card .card-lang{position:absolute;top:12px;right:12px;z-index:1;font-size:.78rem;
   font-weight:900;letter-spacing:.06em;background:rgba(0,0,0,.5);border-radius:999px;
   padding:4px 10px}
@@ -544,7 +550,7 @@ body.tv-mode .home-tile .tile-label{font-size:2.3rem}
 </head>
 <body>
 <header>
-  <h1>FREYA <span>KTV</span> <small style="color:var(--muted);font-size:.95rem">v1.69</small></h1>
+  <h1>FREYA <span>KTV</span> <small style="color:var(--muted);font-size:.95rem">v1.70</small></h1>
   <button class="btn" id="checkUpdateBtn" type="button">Check for updates</button>
   <span id="updateStatus" role="status" style="color:var(--muted)"></span>
   <span id="updateAction"></span>
@@ -2330,7 +2336,18 @@ function removeCurrentPlan(queueIds){
 function trimLyricTime(song, t, duration){
   return (Number(t) || 0) - trimRange(song, duration).start;
 }
-function songCardPlan(song){
+/* Stem badge (1.70, Cameron-approved sketch): shown only when AI
+   stems are downloaded/ready. Legacy stems with no recorded method
+   predate DSP, so they are AI; DSP/centre/in-progress get no badge. */
+function aiStemsReady(status, method){
+  return status === "ready" &&
+    String(method || "").toLowerCase() !== "dsp";
+}
+function stemMethodFromInfo(info){
+  const m = /method=(\w+)/.exec(String(info || ""));
+  return m ? m[1] : "";
+}
+function songCardPlan(song, stem){
   const ytId = song && song.source === "youtube" ? song.youtubeId
     : pairedYtId(song);
   const biliId = song && song.source === "bilibili" ? song.bilibiliId
@@ -2339,6 +2356,7 @@ function songCardPlan(song){
     (ytId ? ytThumb(ytId) : "") ||
     (song && song.thumbnail) || "";
   return { image, gradient: tileTheme(song && song.language, 0),
+           stemBadge: !!(stem && aiStemsReady(stem.status, stem.method)),
            buttons:[], playNow:false, strips:["add","edit"],
            title:(song && song.title) || "", artist:(song && song.artist) || "" };
 }
@@ -2776,7 +2794,8 @@ function ctlSongMeta(song){
   return { id:String(song.id), title:String(song.title || ""),
     artist:String(song.artist || ""),
     language:String(song.language || ""),
-    duration:Math.max(0, Math.round(Number(song.duration) || 0)) };
+    duration:Math.max(0, Math.round(Number(song.duration) || 0)),
+    aiStems:!!song.aiStems };
 }
 function ctlState(input){
   const x = input || {};
@@ -3087,7 +3106,8 @@ function syncCatalogue(){
   try { bridge()?.setSearchSource?.(searchSource); } catch(e){}
   try {
     bridge()?.setCatalogue?.(JSON.stringify(songs.filter(s => !isStreamSong(s)).map(s => ({
-      id: s.id, title: s.title, artist: s.artist, language: s.language }))));
+      id: s.id, title: s.title, artist: s.artist, language: s.language,
+      aiStems: aiStemsReadyFor(s) }))));
   } catch(e){}
 }
 function syncCompanion(){
@@ -3103,8 +3123,12 @@ function syncCompanion(){
     /* Controller state: metadata only (ctlState strips files,
        doc URIs, artwork and lyrics blobs). Pushed on the same
        2s tick + immediately after a controller command applies. */
+    const withBadge = x => x
+      ? Object.assign({}, x, { aiStems:aiStemsReadyFor(x) }) : x;
     bridge()?.setCtlState?.(JSON.stringify(ctlState({
-      library:songs, queue:queue.map(id => byId(id)), current:cur,
+      library:songs.map(withBadge),
+      queue:queue.map(id => withBadge(byId(id))),
+      current:withBadge(cur),
       playing, positionSec, durationSec,
       vocalPercent, volumePercent, searchSource,
       lyricsLines:(cur && lyricsSongId === cur.id) ? lyricsLines : [],
@@ -3560,14 +3584,43 @@ function bindSongCards(container, onQueue, onEdit){
     });
   }
 }
+const STEM_BADGE_HTML = '<span class="stem-badge" aria-hidden="true">' +
+  '<svg viewBox="0 0 48 48" fill="none" stroke="#f5820b" ' +
+  'stroke-width="2.8" stroke-linecap="round">' +
+  '<rect x="15" y="6" width="18" height="11" rx="3.5"/>' +
+  '<path d="M24 17 C24 23 9 22 9 30 M24 17 L24 30 ' +
+  'M24 17 C24 23 39 22 39 30"/>' +
+  '<rect x="3" y="30" width="12" height="11" rx="3.5"/>' +
+  '<rect x="18" y="30" width="12" height="11" rx="3.5"/>' +
+  '<rect x="33" y="30" width="12" height="11" rx="3.5"/></svg></span>';
+const aiStemBadgeCache = new Map();
+function aiStemsReadyFor(song){
+  if(!song || isStreamSong(song)) return false;
+  const key = stemKeyFor(song);
+  if(aiStemBadgeCache.has(key)) return aiStemBadgeCache.get(key);
+  let ready = false;
+  try {
+    const status = String(bridge()?.stemStatus?.(key) || "");
+    if(status === "ready")
+      ready = aiStemsReady(status,
+        stemMethodFromInfo(bridge()?.stemInfo?.(key)));
+  } catch(e){}
+  aiStemBadgeCache.set(key, ready);
+  return ready;
+}
+function stemBadgeHtml(song){
+  return aiStemsReadyFor(song) ? STEM_BADGE_HTML : "";
+}
 function songCardHtml(s){
-  const card = songCardPlan(s);
+  const card = songCardPlan(s, aiStemsReadyFor(s)
+    ? { status:"ready", method:"ai" } : null);
   const bg = card.image
     ? "background-image:url('" + esc(card.image) + "')" : "";
   return '<article class="song-card tile-' + card.gradient +
   '" tabindex="0" role="button" data-card-key="' + s.id +
   '" aria-label="Add to queue: ' + esc(s.title) + '" style="' + bg +
   '"><div class="card-shade"></div>' +
+  (card.stemBadge ? STEM_BADGE_HTML : "") +
   '<span class="card-lang">' + esc(artistLanguageCode(s.language)) + '</span>' +
   '<button type="button" class="card-edit-strip" tabindex="-1">Edit</button>' +
   '<div class="card-text"><h3>' + esc(s.title) + '</h3>' +
@@ -3675,6 +3728,7 @@ function renderQueueNow(){
     queue.map(id => byId(id)));
   el.innerHTML = '<div class="now-label">CURRENTLY PLAYING</div>' +
     (now ? '<div class="queue-item" tabindex="0" data-current="1">' +
+      stemBadgeHtml(now) +
       '<div class="qtext"><b>' + esc(now.title) + '</b><span>' +
       esc(now.artist || "") + '</span></div>' +
       '<button type="button" class="icon-btn q-action" data-qcurrent="edit" tabindex="-1" aria-label="Song settings">' + ICONS.edit + '</button>' +
@@ -3694,6 +3748,7 @@ function queueRowHtml(id, i){
     (i === pickedQueueIdx ? " picked-up" : "") +
     '" tabindex="0" data-qi="' + i + '">' +
     '<span class="q-drag" data-qdrag="' + i + '" aria-hidden="true">\u2261</span>' +
+    stemBadgeHtml(s) +
     '<div class="qtext"><b>' + (i+1) + ". " + esc(s.title) +
     '</b><span>' + esc(s.artist || "") +
     (streamLabel(s) ? " \u00b7 " + streamLabel(s) : "") + '</span></div>' +
@@ -5807,13 +5862,14 @@ function updateSeparateButtons(){
 }
 setInterval(() => { refreshStemUi(); }, 2000);
 window.__ktvStemProgress = (info) => {
+  if(info && info.kind === "stem") aiStemBadgeCache.clear();
   refreshStemUi();
   if(info && info.kind === "stem" && info.state === "ready"){
     const done = songs.find(x => stemKeyFor(x) === info.songId || x.id === info.songId);
     pruneStemCache();
     if(done && (done.syncVersion || 0) < 6)
       ensureLyrics(done).then(() => analyseLocalAudio(done));
-    renderSongs(); refreshStemUi();
+    renderSongs(); renderQueue(); syncCatalogue(); refreshStemUi();
     if(done && done.id === currentId){
       stemBuffers = null;
       loadStemBuffers(done);
@@ -5825,6 +5881,7 @@ function pruneStemCache(){
     const keep = [byId(currentId), ...queue.map(id=>byId(id))]
       .filter(Boolean).filter(x=>!isStreamSong(x)).map(x=>stemKeyFor(x));
     bridge()?.stemPrune?.(keep.join(","), STEM_CACHE_CAP_BYTES);
+    aiStemBadgeCache.clear();
   } catch(e){}
 }
 /* Auto-separate local songs when queued, one at a time in the
@@ -6079,7 +6136,8 @@ async function processStemQueue(){
             }
           }
         }
-        pruneStemCache(); refreshStemUi(); renderSongs();
+        aiStemBadgeCache.clear();
+        pruneStemCache(); refreshStemUi(); renderSongs(); renderQueue();
       } catch(e){} finally {
         stemQueuedKeys.delete(key);
         stemCancelledKeys.delete(key);
@@ -6183,6 +6241,7 @@ function noteSepBatchDone(song, result){
   if(result && result !== "ready" && result !== "cancelled")
     sepBatch.failed++;
   if(!sepBatch.ids.size) sepBatch.running = false;
+  aiStemBadgeCache.clear(); renderSongs(); renderQueue();
   updateSepBatchUi();
   if(!sepBatch.running) toast(sepBatchStatusText(sepBatch));
 }
@@ -7102,6 +7161,7 @@ function ctlCardHtml(s){
     '" data-ctl-focus="card:' + esc(s.id) +
     '" aria-label="Add to queue: ' + esc(s.title) +
     '"><div class="card-shade"></div>' +
+    (s.aiStems ? STEM_BADGE_HTML : "") +
     '<span class="card-lang">' +
     esc(artistLanguageCode(s.language)) + '</span>' +
     '<div class="card-text"><h3>' + esc(s.title) + '</h3>' +
@@ -7121,6 +7181,7 @@ function renderCtlCards(container, list){
 }
 function ctlQueueRowHtml(s, i){
   return '<div class="queue-item" data-ctl-qi="' + i + '">' +
+    (s.aiStems ? STEM_BADGE_HTML : "") +
     '<div class="qtext"><b>' + (i + 1) + ". " + esc(s.title) +
     '</b><span>' + esc(s.artist || "") + '</span></div>' +
     '<button type="button" class="icon-btn ctl-q-btn" data-ctl-q="up" data-i="' + i +
@@ -7174,7 +7235,8 @@ function renderCtl(){
   const ae = document.activeElement;
   const focusKey = ae && ae.dataset ? (ae.dataset.ctlFocus || "") : "";
   const libSig = st.library.map(s =>
-    s.id + "|" + s.title + "|" + s.artist).join("\n");
+    s.id + "|" + s.title + "|" + s.artist + "|" +
+    (s.aiStems ? "1" : "0")).join("\n");
   if(panel === "all" && ctlSig("all", libSig))
     renderCtlCards($("ctlAllList"), st.library);
   if(panel === "artists" && ctlSig("artists", libSig + "|" + ctl.artist)){
@@ -7197,13 +7259,16 @@ function renderCtl(){
   }
   if(panel === "search")
     renderCtlSearchLibrary(libSig);
-  const queueSig = (st.nowPlaying ? st.nowPlaying.id : "") + "|" +
-    st.queue.map(s => s.id).join(",");
+  const queueSig = (st.nowPlaying
+      ? st.nowPlaying.id + (st.nowPlaying.aiStems ? "*" : "") : "") +
+    "|" + st.queue.map(s =>
+      s.id + (s.aiStems ? "*" : "")).join(",");
   if(panel === "queue" && ctlSig("queue", queueSig + "|" + st.playing)){
     const now = st.nowPlaying;
     $("ctlQueueNow").innerHTML = '<div class="ctl-now">' +
       '<div class="now-label">CURRENTLY PLAYING</div>' +
-      (now ? '<b>' + esc(now.title) + '</b><span>' +
+      (now ? (now.aiStems ? STEM_BADGE_HTML : "") +
+             '<b>' + esc(now.title) + '</b><span>' +
              esc(now.artist || "") + '</span>'
            : '<b>Nothing playing</b>') + '</div>';
     renderCtlQueueList($("ctlQueueList"), st.queue);
@@ -7426,7 +7491,7 @@ function pollCtlCmds(){
 setInterval(pollCtlCmds, 700);
 
 /* ---------- App updates (public GitHub repo, no token) ---------- */
-const APP_VERSION = "1.69", APP_VERSION_CODE = 70;
+const APP_VERSION = "1.70", APP_VERSION_CODE = 71;
 const UPDATE_REPO = "UK-BreadEnjoyer/freya-ktv";
 function cmpVer(a,b){ const pa=String(a).replace(/^v/,"").split(".").map(Number), pb=String(b).replace(/^v/,"").split(".").map(Number);
   for(let i=0;i<Math.max(pa.length,pb.length);i++){ const d=(pa[i]||0)-(pb[i]||0); if(d) return d; } return 0; }

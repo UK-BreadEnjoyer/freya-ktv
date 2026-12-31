@@ -233,3 +233,13 @@ Implement `SeparationEngine`
 Helpers: `StemSeparator.decodeTo44100Stereo(file,
 cancellation)`, `StemSeparator.AacWriter` / `WavWriter`,
 `StemSeparator.wavTmp()` for the WAV fallback path.
+
+## 1.70 — Stem badge
+Cameron-approved stem badge (orange one-box-splits-to-three on dark
+circle, inline SVG, no text) at the top-left of song cards whose AI
+stems are downloaded/ready — library/search/artist cards, queue rows
+(host + controller), controller cards and guest library rows. Legacy
+stems with no recorded method count as AI (pre-DSP); DSP/centre/
+in-progress songs get no badge. Updates live when separation or a
+Separate-all batch finishes (cache cleared on stem progress/prune,
+cards/queue/catalogue/controller state re-rendered).
