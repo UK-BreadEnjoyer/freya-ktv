@@ -472,7 +472,7 @@ body.tv-mode .home-tile .tile-label{font-size:2.3rem}
 </head>
 <body>
 <header>
-  <h1>FREYA <span>KTV</span> <small style="color:var(--muted);font-size:.95rem">v1.61</small></h1>
+  <h1>FREYA <span>KTV</span> <small style="color:var(--muted);font-size:.95rem">v1.62</small></h1>
   <button class="btn" id="checkUpdateBtn" type="button">Check for updates</button>
   <span id="updateStatus" role="status" style="color:var(--muted)"></span>
   <span id="updateAction"></span>
@@ -2072,6 +2072,13 @@ function trimEnded(song, t, duration){
   const r = trimRange(song, duration);
   return !!(r.active && r.end && t >= r.end - 0.3);
 }
+/* Removing the currently playing song (1.62): advance to the
+   next queued song, or stop cleanly to idle when queue is empty. */
+function removeCurrentPlan(queueIds){
+  return (queueIds && queueIds.length)
+    ? { action:"advance", nextId:queueIds[0] }
+    : { action:"idle", nextId:null };
+}
 function trimLyricTime(song, t, duration){
   return (Number(t) || 0) - trimRange(song, duration).start;
 }
@@ -2992,14 +2999,33 @@ function updateReturnButtons(){
   bar.classList.toggle("show", playerBarVisible(currentId,
     queue.length, $("player").classList.contains("open")));
 }
+function removeCurrentSong(){
+  if(!currentId) return;
+  const plan = removeCurrentPlan(queue);
+  stopStemNodes(); stopCentreNodes(); centreBuffer = null;
+  stemBuffers = null; stemConfirmed = false;
+  media.pause(); stopYt(); stopBili();
+  pickedQueueIdx = -1;
+  if(plan.action === "advance") playNext();
+  else { queue = []; saveQueue(); playNext(); }
+  renderQueue();
+}
 function renderQueueNow(){
   const el = $("queueNow"); if(!el) return;
   const { now } = queueNowPlaying(byId(currentId),
     queue.map(id => byId(id)));
   el.innerHTML = '<div class="now-label">CURRENTLY PLAYING</div>' +
-    (now ? "<b>" + esc(now.title) + "</b><span>" +
-           esc(now.artist || "") + "</span>"
+    (now ? '<div class="queue-item" tabindex="0" data-current="1">' +
+      '<div class="qtext"><b>' + esc(now.title) + '</b><span>' +
+      esc(now.artist || "") + '</span></div>' +
+      '<button type="button" class="icon-btn q-action" data-qcurrent="edit" tabindex="-1" aria-label="Song settings">' + ICONS.edit + '</button>' +
+      '<button type="button" class="icon-btn q-action" data-qcurrent="remove" tabindex="-1" aria-label="Remove from queue">' + ICONS.remove + '</button></div>'
          : "<b>Nothing playing</b>");
+  for(const b of el.querySelectorAll("[data-qcurrent]"))
+    b.onclick = () => {
+      if(b.dataset.qcurrent === "remove") removeCurrentSong();
+      else { const s = byId(currentId); if(s) openEditMeta(s); }
+    };
   updateReturnButtons();
 }
 let pickedQueueIdx = -1;
@@ -5955,7 +5981,7 @@ window.addEventListener("message", e => {
 
 
 /* ---------- App updates (public GitHub repo, no token) ---------- */
-const APP_VERSION = "1.61", APP_VERSION_CODE = 62;
+const APP_VERSION = "1.62", APP_VERSION_CODE = 63;
 const UPDATE_REPO = "UK-BreadEnjoyer/freya-ktv";
 function cmpVer(a,b){ const pa=String(a).replace(/^v/,"").split(".").map(Number), pb=String(b).replace(/^v/,"").split(".").map(Number);
   for(let i=0;i<Math.max(pa.length,pb.length);i++){ const d=(pa[i]||0)-(pb[i]||0); if(d) return d; } return 0; }
@@ -6080,8 +6106,9 @@ window.__ktvRemoteKey = key => {
         return true;
       }
     }
-    const qRow = ae && ae.closest ? ae.closest(".queue-item[data-qi]") : null;
-    if(qRow && (dir === "up" || dir === "down") &&
+    const qRow = ae && ae.closest ? ae.closest(".queue-item") : null;
+    if(qRow && qRow.dataset.qi != null &&
+       (dir === "up" || dir === "down") &&
        pickedQueueIdx >= 0 && ae === qRow){
       const from = pickedQueueIdx;
       const to = Math.max(0, Math.min(queue.length - 1,
