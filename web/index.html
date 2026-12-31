@@ -457,11 +457,22 @@ body.tv-mode .home-tile .tile-label{font-size:2.3rem}
 #biliFrame{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000;display:none}
 #biliFrame.show{display:block}
 .song-settings-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.trim-box{margin-top:16px}
+.trim-box h3{margin:0 0 8px;color:var(--orange2);text-transform:uppercase;letter-spacing:.1em;font-size:.9rem}
+#trimTimeline{position:relative;height:54px;border-radius:14px;background:rgba(255,255,255,.08);border:2px solid var(--line);outline:none;touch-action:none}
+#trimTimeline:focus{box-shadow:0 0 0 3px #fff,0 0 0 6px var(--orange)}
+#trimRegion{position:absolute;top:0;bottom:0;background:rgba(255,122,0,.35);border-left:3px solid var(--orange);border-right:3px solid var(--orange2)}
+.trim-flag{position:absolute;top:50%;transform:translate(-50%,-50%);z-index:2;border:0;border-radius:999px;padding:8px 12px;font-weight:900;background:var(--orange);color:#140a00;cursor:grab;touch-action:none}
+.trim-flag.end{background:#fff}
+.trim-flag.active{box-shadow:0 0 0 3px #fff,0 0 0 6px var(--orange)}
+.trim-fields{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;align-items:end}
+.trim-fields label{display:flex;flex-direction:column;gap:4px;font-weight:700}
+.trim-fields input{width:110px}
 </style>
 </head>
 <body>
 <header>
-  <h1>FREYA <span>KTV</span> <small style="color:var(--muted);font-size:.95rem">v1.60</small></h1>
+  <h1>FREYA <span>KTV</span> <small style="color:var(--muted);font-size:.95rem">v1.61</small></h1>
   <button class="btn" id="checkUpdateBtn" type="button">Check for updates</button>
   <span id="updateStatus" role="status" style="color:var(--muted)"></span>
   <span id="updateAction"></span>
@@ -763,6 +774,19 @@ body.tv-mode .home-tile .tile-label{font-size:2.3rem}
       </select></label>
       <label>Video link (picture only)<input id="editYtLink" type="text" autocomplete="off" placeholder="YouTube or Bilibili link, or leave blank"></label>
       <label>Video offset seconds<input id="editYtOffset" type="number" step="0.5" autocomplete="off"></label>
+    </div>
+    <div class="trim-box">
+      <h3>Trim</h3>
+      <div id="trimTimeline" tabindex="0" aria-label="Trim timeline">
+        <div id="trimRegion"></div>
+        <button type="button" class="trim-flag" id="trimStartFlag">Start</button>
+        <button type="button" class="trim-flag end" id="trimEndFlag">End</button>
+      </div>
+      <div class="trim-fields">
+        <label>Start seconds<input id="trimStartInput" type="number" min="0" step="1" autocomplete="off"></label>
+        <label>End seconds<input id="trimEndInput" type="number" min="0" step="1" autocomplete="off"></label>
+        <button class="ghost" id="trimClear" type="button">Clear trim</button>
+      </div>
     </div>
     <div class="song-settings-actions">
       <button class="ghost" id="editFetchLyrics" type="button">Fetch lyrics</button>
@@ -2018,6 +2042,39 @@ function queueMove(queueIds, from, to){
 function playerBarVisible(currentId, queueLength, playerOpen){
   return !playerOpen && (!!currentId || queueLength > 0);
 }
+/* Per-song trim (1.61): song inside a long video. Start/end are
+   seconds into the source; lyrics are relative to trim start. */
+function normalizeTrim(start, end, duration){
+  const dur = duration > 0 ? duration : 0;
+  let st = Math.max(0, Number(start) || 0);
+  let en = Number(end) || 0;
+  if(dur){ st = Math.min(st, Math.max(0, dur - 1));
+           if(en) en = Math.min(en, dur); }
+  if(en && en <= st) en = dur ? Math.min(dur, st + 1) : st + 1;
+  if(!st && (!en || (dur && en >= dur))) return { start:0, end:0 };
+  return { start:Math.round(st*10)/10, end:Math.round(en*10)/10 };
+}
+function trimRange(song, duration){
+  const dur = duration > 0 ? duration : ((song && song.duration) || 0);
+  const n = normalizeTrim(song && song.trimStart, song && song.trimEnd, dur);
+  const end = n.end || dur || 0;
+  return { start:n.start, end, duration:dur,
+           length:end > n.start ? end - n.start : 0,
+           active:!!(n.start || n.end) };
+}
+function trimClampTime(song, t, duration){
+  const r = trimRange(song, duration);
+  let out = Math.max(r.start, Number(t) || 0);
+  if(r.end) out = Math.min(out, Math.max(r.start, r.end - 0.25));
+  return out;
+}
+function trimEnded(song, t, duration){
+  const r = trimRange(song, duration);
+  return !!(r.active && r.end && t >= r.end - 0.3);
+}
+function trimLyricTime(song, t, duration){
+  return (Number(t) || 0) - trimRange(song, duration).start;
+}
 function songCardPlan(song){
   const ytId = song && song.source === "youtube" ? song.youtubeId
     : pairedYtId(song);
@@ -2402,7 +2459,8 @@ function syncCompanion(){
     const cur = byId(currentId);
     bridge()?.setStatus?.(JSON.stringify(companionStatus(
       cur, queue.map(id => byId(id)), !!(cur && isPlayingNow()),
-      cur ? currentTimeSec() : 0, cur ? currentDurationSec() : 0)));
+      cur ? Math.max(0, trimLyricTime(cur, currentTimeSec(), rawDurationSec())) : 0,
+      cur ? currentDurationSec() : 0)));
   } catch(e){}
 }
 setInterval(syncCompanion, 2000);
@@ -3412,12 +3470,89 @@ function openEditMeta(song){
       : isYt(song) ? "https://youtu.be/" + song.youtubeId
       : isBili(song) ? "https://www.bilibili.com/video/" + song.bilibiliId : "";
   $("editYtOffset").value = song.pairedOffsetSec || 0;
+  editTrim = { start:song.trimStart || 0, end:song.trimEnd || 0,
+    duration:(song.id === currentId ? rawDurationSec() : 0) ||
+             song.duration || 0, stage:"start" };
+  renderTrimUi();
   $("editSeparate").textContent = isStreamSong(song)
     ? "Separate vocals" : separateButtonText(song);
   $("editSeparate").style.display = isStreamSong(song) ? "none" : "";
   $("editMetaModal").classList.add("open");
   $("editArtist").focus();
 }
+let editTrim = { start:0, end:0, duration:0, stage:"start" };
+function trimUiDuration(){
+  return Math.max(editTrim.duration || 0, editTrim.end || 0,
+                  (editTrim.start || 0) + 60, 60);
+}
+function renderTrimUi(){
+  const dur = trimUiDuration();
+  const n = normalizeTrim(editTrim.start, editTrim.end, editTrim.duration);
+  editTrim.start = n.start; editTrim.end = n.end;
+  const endShown = editTrim.end || dur;
+  $("trimRegion").style.left = (editTrim.start / dur * 100) + "%";
+  $("trimRegion").style.width =
+    Math.max(0, (endShown - editTrim.start) / dur * 100) + "%";
+  $("trimStartFlag").style.left = (editTrim.start / dur * 100) + "%";
+  $("trimEndFlag").style.left = (endShown / dur * 100) + "%";
+  $("trimStartFlag").classList.toggle("active", editTrim.stage === "start");
+  $("trimEndFlag").classList.toggle("active", editTrim.stage === "end");
+  $("trimStartInput").value = editTrim.start || 0;
+  $("trimEndInput").value = editTrim.end || 0;
+}
+function setTrimFlag(which, sec){
+  const dur = trimUiDuration();
+  if(which === "start")
+    editTrim.start = Math.max(0, Math.min(sec,
+      (editTrim.end || dur) - 1));
+  else
+    editTrim.end = Math.max(editTrim.start + 1, Math.min(sec, dur));
+  renderTrimUi();
+}
+function trimTimelineKey(e){
+  const step = e.shiftKey ? 10 : 1;
+  if(e.key === "ArrowLeft" || e.key === "ArrowRight"){
+    e.preventDefault();
+    const d = (e.key === "ArrowRight" ? step : -step);
+    if(editTrim.stage === "start")
+      setTrimFlag("start", editTrim.start + d);
+    else setTrimFlag("end", (editTrim.end || trimUiDuration()) + d);
+    return true;
+  }
+  if(e.key === "Enter"){
+    e.preventDefault();
+    if(editTrim.stage === "start"){ editTrim.stage = "end";
+      if(!editTrim.end) editTrim.end = trimUiDuration();
+      renderTrimUi(); }
+    else $("editMetaSave").focus();
+    return true;
+  }
+  return false;
+}
+$("trimTimeline").addEventListener("keydown", trimTimelineKey);
+$("trimStartFlag").onclick = () => { editTrim.stage = "start";
+  renderTrimUi(); $("trimTimeline").focus(); };
+$("trimEndFlag").onclick = () => { editTrim.stage = "end";
+  if(!editTrim.end) editTrim.end = trimUiDuration();
+  renderTrimUi(); $("trimTimeline").focus(); };
+$("trimClear").onclick = () => { editTrim.start = 0; editTrim.end = 0;
+  editTrim.stage = "start"; renderTrimUi(); };
+for(const [id, which] of [["trimStartInput","start"],["trimEndInput","end"]])
+  $(id).addEventListener("change", () => {
+    editTrim.stage = which; setTrimFlag(which, Number($(id).value) || 0);
+  });
+$("trimTimeline").addEventListener("pointerdown", e => {
+  const box = $("trimTimeline").getBoundingClientRect();
+  const flag = e.target.closest(".trim-flag");
+  if(flag) editTrim.stage = flag.id === "trimEndFlag" ? "end" : "start";
+  const move = ev => setTrimFlag(editTrim.stage,
+    (ev.clientX - box.left) / box.width * trimUiDuration());
+  move(e);
+  const up = () => { removeEventListener("pointermove", move);
+    removeEventListener("pointerup", up); };
+  addEventListener("pointermove", move);
+  addEventListener("pointerup", up);
+});
 async function saveEditMeta(searchLyrics){
   const s = byId(editMetaSongId); if(!s) return;
   const changed = applyMetaEdit(s, $("editArtist").value, $("editTitle").value);
@@ -3437,6 +3572,9 @@ async function saveEditMeta(searchLyrics){
     s.wordTimes = null; s.analysed = false;
   }
   if(changed) s.romanCache = null;
+  const trim = normalizeTrim(editTrim.start, editTrim.end,
+                             editTrim.duration || s.duration);
+  s.trimStart = trim.start; s.trimEnd = trim.end;
   await idbPut(s);
   $("editMetaModal").classList.remove("open");
   renderAll(); syncCatalogue();
@@ -3623,7 +3761,9 @@ function updateLyrics(force){
     }
     return;
   }
-  const t = currentTimeSec() * (song.lyricsScale || 1) + (song.lyricsOffset || 0)/1000;
+  const trimStart = trimRange(song, rawDurationSec()).start;
+  const t = trimLyricTime(song, currentTimeSec(), rawDurationSec()) *
+    (song.lyricsScale || 1) + (song.lyricsOffset || 0)/1000;
   const st = ktvLineState(lyricsLines, t);
   lastLineIdx = st.mode === "singing" ? st.curIdx
     : st.mode === "countdown" ? st.curIdx - 1 : lyricsIndexAt(lyricsLines, t);
@@ -3632,8 +3772,10 @@ function updateLyrics(force){
   // never equal-split guessing.
   const sweepIdx = st.mode === "singing" ? st.curIdx
     : (st.mode === "countdown" && st.prevIdx >= 0 ? st.prevIdx : -1);
-  const markers = (!isStreamSong(song) && sweepIdx >= 0 &&
+  const rawMarkers = (!isStreamSong(song) && sweepIdx >= 0 &&
                    song.wordTimes && song.wordTimes[sweepIdx]) || null;
+  const markers = rawMarkers
+    ? rawMarkers.map(m => m - trimStart) : null;
   const wordOk = !!(wordMode && markers && markers.length);
   const sweeping = sweepIdx >= 0;
   const sig = [st.mode, st.curIdx, st.nextIdx, st.prevIdx, sweeping,
@@ -3683,7 +3825,8 @@ function updateLyrics(force){
     const lineEnd = nextLine ? nextLine.time
       : (wordOk ? markers[markers.length-1] + 1 : lineStart + 4);
     const singCount = curEl.querySelectorAll('.w[data-sing="1"]').length;
-    const voiceEnd = (song.lineEnds && song.lineEnds[sweepIdx]) || lineEnd;
+    const voiceEnd = ((song.lineEnds && song.lineEnds[sweepIdx])
+      ? song.lineEnds[sweepIdx] - trimStart : 0) || lineEnd;
     const progress = highlightProgress(wordMode ? "word" : "line",
       wordOk ? markers : null, singCount, lineStart,
       Math.max(voiceEnd, lineStart + 0.2), t);
@@ -4001,6 +4144,8 @@ async function playSong(song){
       }
     }
     applyRate();
+    const ts = trimRange(song, song.duration).start;
+    if(ts) try { media.currentTime = ts; } catch(e){}
   }
   buildLyricsLines(song);
   try { if(!isStreamSong(song)) bridge()?.stemTouch?.(stemKeyFor(song)); } catch(e){}
@@ -4064,20 +4209,34 @@ media.addEventListener("volumechange", () => {
 media.addEventListener("ended", playNext);
 media.addEventListener("loadedmetadata", () => {
   const s = byId(currentId);
+  if(s && !isStreamSong(s)){
+    const ts = trimRange(s, media.duration).start;
+    if(ts && media.currentTime < ts - 0.5) media.currentTime = ts;
+  }
   if(s && !s.duration && isFinite(media.duration)){ s.duration = media.duration; idbPut(s).catch(()=>{}); }
   if(s) buildLyricsLines(s);
 });
-media.addEventListener("timeupdate", () => updateLyrics(false));
+let trimEndedFor = null;
+media.addEventListener("timeupdate", () => {
+  const s = byId(currentId);
+  if(s && !isStreamSong(s) && !media.paused &&
+     trimEnded(s, media.currentTime, rawDurationSec()) &&
+     trimEndedFor !== s.id + ":" + media.currentTime.toFixed(0)){
+    trimEndedFor = s.id + ":" + media.currentTime.toFixed(0);
+    playNext(); return;
+  }
+  updateLyrics(false);
+});
 function seekBy(delta){
   const song = byId(currentId); if(!song) return;
   if(isYt(song)){
-    const t = Math.max(0, currentTimeSec() + delta);
+    const t = trimClampTime(song, currentTimeSec() + delta, rawDurationSec());
     if(ytFallback){ ytTime = t; ytFallbackStart = Date.now(); }
     else ytCommand("seek", t);
   } else if(isBili(song)){
-    seekBili(Math.max(0, currentTimeSec() + delta));
+    seekBili(trimClampTime(song, currentTimeSec() + delta, rawDurationSec()));
   } else {
-    media.currentTime = Math.max(0, Math.min(media.duration || 1e9, media.currentTime + delta));
+    media.currentTime = trimClampTime(song, media.currentTime + delta, rawDurationSec());
   }
   updateLyrics(true); showControls();
 }
@@ -4187,6 +4346,7 @@ $("tapSyncBtn").onclick = async () => {
 let autoIntroBusy = false;
 async function maybeAutoIntroOffset(song, force){
   if(!song || !isYt(song) || !song.lyrics || autoIntroBusy) return;
+  if(trimRange(song, song.duration).active) return;
   if(!force && (song.autoIntroTried || song.lyricsOffset)) return;
   const mvDur = Math.round(ytDuration || song.duration || 0);
   if(mvDur < 60) return;
@@ -4246,7 +4406,7 @@ document.addEventListener("click", e => {
    disliked it in practice). Fine tune is ±0.1s in settings. */
 function seekToTime(sec){
   const song = byId(currentId); if(!song) return;
-  const t = Math.max(0, sec);
+  const t = trimClampTime(song, sec, rawDurationSec());
   if(isYt(song)){ ytTime = t; ytCommand("seek", t); }
   else if(isBili(song)) seekBili(t);
   else media.currentTime = t;
@@ -4289,9 +4449,9 @@ function seekToTime(sec){
     if(moved && box.dataset.targetLine !== undefined){
       const line = lyricsLines[Number(box.dataset.targetLine)];
       delete box.dataset.targetLine;
-      if(line) seekToTime(line.time - (song.lyricsOffset || 0) / 1000);
+      if(line) seekToTime(line.time + trimRange(song, rawDurationSec()).start - (song.lyricsOffset || 0) / 1000);
     } else if(!moved && tapLineIdx !== null && lyricsLines[tapLineIdx]){
-      seekToTime(lyricsLines[tapLineIdx].time - (song.lyricsOffset || 0) / 1000);
+      seekToTime(lyricsLines[tapLineIdx].time + trimRange(song, rawDurationSec()).start - (song.lyricsOffset || 0) / 1000);
     }
   };
   box.addEventListener("pointerup", finish);
@@ -5178,10 +5338,17 @@ function currentTimeSec(){
   if(ytFallback && ytPlaying) return ytTime + (Date.now() - ytFallbackStart) / 1000;
   return ytTime;
 }
+function rawDurationSec(){
+  const s = byId(currentId);
+  if(isBili(s) && !biliPaired) return biliDuration || s.duration || 0;
+  return isYt(s) ? (ytDuration || s.duration || 0)
+    : (media.duration || (s && s.duration) || 0);
+}
 function currentDurationSec(){
   const s = byId(currentId);
-  if(isBili(s)) return biliDuration || s.duration || 0;
-  return isYt(s) ? (ytDuration || s.duration || 0) : (media.duration || 0);
+  const raw = rawDurationSec();
+  if(s && trimRange(s, raw).active) return trimRange(s, raw).length;
+  return raw;
 }
 function isPlayingNow(){
   const s = byId(currentId);
@@ -5562,9 +5729,10 @@ $("ytSaveKeyBtn").onclick = () => {
    MainActivity and served from assets) so YouTube gets the app ID as its
    Referer identity; a file:// or 127.0.0.1 origin gets error 153 /
    "This video is unavailable". On the web it is served alongside. */
-function ytEmbedUrl(videoId){
+function ytEmbedUrl(videoId, startSec){
   const base = bridge() ? "https://com.cameron.ktvhost" : location.origin;
-  return base + "/yt-embed.html?id=" + encodeURIComponent(videoId);
+  return base + "/yt-embed.html?id=" + encodeURIComponent(videoId) +
+    (startSec ? "&start=" + Math.floor(startSec) : "");
 }
 function ytCommand(cmd, value){
   const frame = $("ytFrame");
@@ -5572,12 +5740,13 @@ function ytCommand(cmd, value){
     frame.contentWindow.postMessage({ type:"ktv-yt-cmd", cmd, value }, "*");
 }
 function startYt(song){
-  ytTime = 0; ytDuration = song.duration || 0; ytPlaying = false; ytEndedFor = null;
+  ytTime = trimRange(song, song.duration).start;
+  ytDuration = song.duration || 0; ytPlaying = false; ytEndedFor = null;
   ytFallback = false; ytErrored = false; clearTimeout(ytErrorTimer);
   media.classList.add("hide");
   const frame = $("ytFrame");
   frame.classList.add("show");
-  frame.src = ytEmbedUrl(song.youtubeId);
+  frame.src = ytEmbedUrl(song.youtubeId, trimRange(song, song.duration).start);
   setIcon($("playPauseBtn"), "pause");
 }
 function stopYt(){
@@ -5646,7 +5815,8 @@ function startBili(song, paired){
   biliEndedFor = null;
   biliDuration = paired ? 0 : (song.duration || 0);
   const start = paired
-    ? pairedVideoTime(media.currentTime, song.pairedOffsetSec) : 0;
+    ? pairedVideoTime(media.currentTime, song.pairedOffsetSec)
+    : trimRange(song, song.duration).start;
   biliClock = { baseSec: start, startedAtMs: 0,
                 playing: paired ? !media.paused : true };
   loadBiliFrame(song, start, biliClock.playing);
@@ -5703,7 +5873,9 @@ setInterval(() => {
   const song = byId(currentId);
   if(!isBili(song) || biliPaired || !biliClock.playing) return;
   const dur = biliDuration || song.duration || 0;
-  if(dur > 30 && embedClockTime(biliClock, Date.now()) >= dur - 1 &&
+  const now = embedClockTime(biliClock, Date.now());
+  if(((trimEnded(song, now, dur)) ||
+      (dur > 30 && now >= dur - 1)) &&
      biliEndedFor !== song.id){
     biliEndedFor = song.id;
     playNext();
@@ -5755,7 +5927,9 @@ window.addEventListener("message", e => {
     updateLyrics(false);   // line/word highlight follows embed time
     // Skip the last seconds so YouTube end-cards/recommendations never
     // get shown when another song is waiting.
-    if(ytDuration > 30 && ytTime >= ytDuration - 2 && queue.length &&
+    if(trimEnded(song, ytTime, ytDuration) && ytEndedFor !== song.id){
+      ytEndedFor = song.id; playNext();
+    } else if(ytDuration > 30 && ytTime >= ytDuration - 2 && queue.length &&
        ytEndedFor !== song.id){ ytEndedFor = song.id; playNext(); }
   } else if(d.event === "fallback"){
     ytFallback = true; ytPlaying = true; ytFallbackStart = Date.now();
@@ -5781,7 +5955,7 @@ window.addEventListener("message", e => {
 
 
 /* ---------- App updates (public GitHub repo, no token) ---------- */
-const APP_VERSION = "1.60", APP_VERSION_CODE = 61;
+const APP_VERSION = "1.61", APP_VERSION_CODE = 62;
 const UPDATE_REPO = "UK-BreadEnjoyer/freya-ktv";
 function cmpVer(a,b){ const pa=String(a).replace(/^v/,"").split(".").map(Number), pb=String(b).replace(/^v/,"").split(".").map(Number);
   for(let i=0;i<Math.max(pa.length,pb.length);i++){ const d=(pa[i]||0)-(pb[i]||0); if(d) return d; } return 0; }
@@ -5889,6 +6063,9 @@ window.__ktvRemoteKey = key => {
   if(dir){
     if($("player").classList.contains("open")) showControls();
     const ae = document.activeElement;
+    if(ae && ae.id === "trimTimeline" &&
+       trimTimelineKey({ key, shiftKey:false,
+         preventDefault(){} })) return true;
     const editStrip = ae && ae.classList &&
       ae.classList.contains("card-edit-strip") ? ae : null;
     if(editStrip && dir === "down"){
