@@ -488,11 +488,25 @@ body.tv-mode .home-tile .tile-label{font-size:2.3rem}
 .sort-chip{border:2px solid var(--line);border-radius:999px;padding:12px 22px;font-weight:900;font-size:1.1rem;color:#fff;background:rgba(255,255,255,.04)}
 .sort-chip.active{background:var(--orange);color:#140a00;border-color:var(--orange2)}
 #openPlayerBar:focus-visible{box-shadow:0 0 0 4px #fff,0 0 0 8px var(--orange)}
+
+/* 1.66 initials keyboard, Venn add icon, player artwork */
+#initialsBox{margin:14px 0}
+#initialsBox.kb-row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.kb-chip,.kb-key{border:2px solid var(--line);border-radius:12px;padding:12px 18px;font-weight:900;font-size:1.05rem;color:#fff;background:rgba(255,255,255,.05);min-width:52px}
+.kb-chip.active,.kb-key:active{background:var(--orange);color:#140a00;border-color:var(--orange2)}
+.kb-key:focus-visible,.kb-chip:focus-visible{box-shadow:0 0 0 4px #fff,0 0 0 8px var(--orange);outline:none}
+#initialsQuery{font-size:1.5rem;font-weight:900;letter-spacing:.25em;min-height:1.6em;color:var(--orange2)}
+.home-tile.tile-icon.venn{width:clamp(120px,14vw,200px);height:clamp(100px,11vw,160px);background:none;border:0;box-shadow:none}
+.venn.venn-circle{position:absolute;width:62%;aspect-ratio:1;border-radius:50%;background:rgba(255,255,255,.16);border:2px solid rgba(255,255,255,.5);display:flex;align-items:center;justify-content:center;box-shadow:0 14px 34px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.6)}
+.venn.venn-link{left:0;top:0}.venn.venn-import{right:0;bottom:0}
+.venn.venn-circle svg{width:54%;height:54%}
+.home-tile.player-art{background-size:cover;background-position:center}
+.home-tile.player-art::before{opacity:.25}
 </style>
 </head>
 <body>
 <header>
-  <h1>FREYA <span>KTV</span> <small style="color:var(--muted);font-size:.95rem">v1.65</small></h1>
+  <h1>FREYA <span>KTV</span> <small style="color:var(--muted);font-size:.95rem">v1.66</small></h1>
   <button class="btn" id="checkUpdateBtn" type="button">Check for updates</button>
   <span id="updateStatus" role="status" style="color:var(--muted)"></span>
   <span id="updateAction"></span>
@@ -525,7 +539,13 @@ body.tv-mode .home-tile .tile-label{font-size:2.3rem}
     <section class="tab-panel" data-tab-panel="search">
       <div class="search-wrap"><input id="search" type="search" placeholder="Search songs" aria-label="Search songs" autocomplete="off">
       <select id="searchSource" aria-label="Search source"><option value="youtube">YouTube</option><option value="bilibili">Bilibili</option></select></div>
-      <div class="lang-chips-slot" style="margin-top:14px"></div>
+      <div id="initialsBox" aria-label="Keyboard">
+<div class="kb-row" id="kbLangRow"></div>
+<div class="kb-row" id="kbModeRow"></div>
+<div id="initialsQuery" aria-live="polite"></div>
+<div id="kbKeys"></div>
+</div>
+<div class="lang-chips-slot" style="margin-top:14px"></div>
       <h3>Library</h3>
       <div class="library-slot"></div>
       <h3 id="searchSourceTitle">YouTube</h3>
@@ -765,6 +785,7 @@ body.tv-mode .home-tile .tile-label{font-size:2.3rem}
     <textarea id="lyricsText" placeholder="[00:12.00] First line..."></textarea>
     <div class="modal-actions">
       <button class="ghost" id="fetchLyricsBtn" type="button">Fetch from LRCLIB</button>
+ <button class="ghost" id="chooseLyricsBtn" type="button">Choose lyrics</button>
       <button class="ghost" id="lyricsCancel" type="button">Cancel</button>
       <button class="btn" id="lyricsSave" type="button">Save lyrics</button>
     </div>
@@ -799,6 +820,7 @@ body.tv-mode .home-tile .tile-label{font-size:2.3rem}
     </div>
     <div class="song-settings-actions">
       <button class="ghost" id="editFetchLyrics" type="button">Fetch lyrics</button>
+ <button class="ghost" id="editChooseLyrics" type="button">Choose lyrics</button>
       <button class="ghost" id="editPasteLyrics" type="button">Paste lyrics</button>
       <button class="ghost" id="editSeparate" type="button">Separate vocals</button>
       <button class="ghost" id="editOpenVideo" type="button">Open video</button>
@@ -1571,15 +1593,12 @@ function centreCutGains(percent){
    instrumental passages (no recent vocal) side stays full. */
 function improvedCentreParams(percent){
   const p = Math.max(0, Math.min(100, percent)) / 100;
-  return { centre:p, side:1, low:1, crossoverHz:180 };
+  return { centre:p, side:1, low:1, crossoverHz:180, vocalBandLowHz:250, vocalBandHighHz:3800, sideBandFloor:0.22 };
 }
 function echoGateGain(vocalRms, msSinceVocal, percent){
   const p = Math.max(0, Math.min(100, percent)) / 100;
   if(p >= 1) return 1;
-  if(vocalRms > 0.02) return 1;            // singing: no ducking
-  if(msSinceVocal > 1800) return 1;        // instrumental: full
-  const depth = 0.45 * (1 - p);            // 0% -> side 0.55 in tail
-  return 1 - depth;
+  const depth = 0.85 * (1 - p); if(vocalRms > 0.02) return 1 - depth; if(msSinceVocal > 2500) return 1; return 1 - depth * Math.max(0, 1 - msSinceVocal / 2500);
 }
 /* Paired songs (1.57): local audio file + YouTube link for the
    picture. Video streams muted, local audio is the clock and the
@@ -2365,6 +2384,174 @@ function searchSourceChoice(stored){
   return stored === "bilibili" ? "bilibili" : "youtube";
 }
 
+/* ---- 1.66 initials search ---- */
+const KB_LANGUAGES = [
+{ id:"english", label:"English"}, { id:"pinyin", label:"Pinyin"},
+{ id:"jyutping", label:"Jyutping"}, { id:"romaji", label:"Romaji"},
+{ id:"korean", label:"Korean"}];
+const KB_MODES = [
+{ id:"initials", label:"Initials"}, { id:"qwerty", label:"QWERTY"},
+{ id:"native", label:"Characters"}];
+function kbChoice(storedLang, storedMode){
+return { lang: KB_LANGUAGES.some(x=>x.id===storedLang)?storedLang:"pinyin",
+mode: KB_MODES.some(x=>x.id===storedMode)?storedMode:"initials"};
+}
+function stripToneMarks(t){
+return String(t||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"")
+.replace(/[0-9]/g,"").toLowerCase();
+}
+const HANGUL_INITIAL = ["G","K","N","D","T","R","M","B","P","S","S","","J","J","C","K","T","P","H"];
+const HANGUL_VOWEL = ["A","A","Y","Y","E","E","Y","Y","O","W","W","W","Y","U","W","W","W","Y","E","E","I"];
+function initialsForTitle(title, lang, roman){
+const s = String(title||""); let out = "";
+const map =!roman? null: lang==="pinyin"? roman.pinyin
+: lang==="jyutping"? roman.jyutping
+: lang==="romaji"? roman.romaji: null;
+let wordStart = true;
+for(const ch of s){
+if(/[\s\-_·・/()（）《》「」『』,，.。!！?？:：;；'’"]/.test(ch)){ wordStart = true; continue;}
+if(/[A-Za-z0-9]/.test(ch)){
+if(lang==="english" || lang==="qwerty"){ if(wordStart) out += ch.toUpperCase();}
+else if(wordStart) out += ch.toUpperCase();
+wordStart = false; continue;
+}
+const code = ch.codePointAt(0);
+if(lang==="korean" && code >= 0xAC00 && code <= 0xD7A3){
+const idx = code - 0xAC00;
+const ini = Math.floor(idx / 588), vow = Math.floor((idx % 588) / 28);
+out += HANGUL_INITIAL[ini] || HANGUL_VOWEL[vow] || "";
+wordStart = false; continue;
+}
+if(map && map[ch]){
+const r = stripToneMarks(map[ch]);
+if(r) out += r[0].toUpperCase();
+} else if(lang==="english" && wordStart && /[\p{L}]/u.test(ch)){
+out += ch.toUpperCase();
+}
+wordStart = false;
+}
+return out;
+}
+function songInitials(song, lang, roman){
+return initialsForTitle(song && song.title, lang, roman) + "|" +
+initialsForTitle(song && song.artist, lang, roman);
+}
+function matchesInitials(song, query, lang, roman){
+const q = String(query||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
+if(!q) return true;
+const parts = songInitials(song, lang, roman).split("|");
+return parts.some(x => x.startsWith(q)) || parts.join("").startsWith(q);
+}
+/* Full-word QWERTY match: title/artist text, or romanised title
+words (full pinyin/jyutping/romaji without tones). */
+function romanWords(text, lang, roman){
+const map =!roman? null: lang==="pinyin"? roman.pinyin
+: lang==="jyutping"? roman.jyutping
+: lang==="romaji"? roman.romaji: null;
+if(!map) return "";
+return [...String(text||"")].map(ch => map[ch]? stripToneMarks(map[ch]): ch).join("");
+}
+function matchesFullWord(song, query, lang, roman){
+const q = stripToneMarks(String(query||"").trim()).replace(/\s+/g," ");
+if(!q) return true;
+const hay = [song && song.title, song && song.artist,
+romanWords(song && song.title, lang, roman),
+romanWords(song && song.artist, lang, roman)]
+.map(x => stripToneMarks(x)).join(" ");
+return q.split(" ").every(w => hay.includes(w));
+}
+/* ---- 1.66 vocal cut v2 ----
+Cameron: voice still clear, everything quieter. Causes: stereo
+vocal reverb lives in the SIDE signal, which stayed at full
+level while singing (gate only ducked the tail), and centred
+instruments were cut with the singer, dropping backing volume.
+Fix: side is split - vocal band (250-3800Hz) ducks while the
+centre vocal is present AND through its tail; side outside the
+vocal band and bass stay full. Makeup gain measured from
+instrumental frames restores instrument loudness. */
+function improvedCentreParams2(percent){
+const p = Math.max(0, Math.min(100, percent)) / 100;
+return { centre:p, side:1, low:1, crossoverHz:180,
+vocalBandLowHz:250, vocalBandHighHz:3800,
+sideBandFloor:0.22};
+}
+function echoGateGain2(vocalRms, msSinceVocal, percent){
+const p = Math.max(0, Math.min(100, percent)) / 100;
+if(p >= 1) return 1;
+const depth = 0.85 * (1 - p); // 0% -> vocal-band side 0.22
+if(vocalRms > 0.02) return 1 - depth; // singing: duck echo now
+if(msSinceVocal > 2500) return 1; // instrumental: full
+const tail = Math.max(0, 1 - msSinceVocal / 2500);
+return 1 - depth * tail; // recover over the tail
+}
+/* Measure instrument loudness drop: one-pole lowpass simulates
+retained bass; cut = low + side-high. Frames where centre does
+not dominate are treated as instrumental frames. */
+function analyseCentreMakeup(left, right, sampleRate, stride){
+const n = Math.min(left? left.length: 0, right? right.length: 0);
+if(!n ||!sampleRate) return { makeup:1, origRms:0, cutRms:0, frames:0};
+const st = Math.max(1, stride || 4);
+const alpha = 1 - Math.exp(-2*Math.PI*180/(sampleRate/st));
+const frame = Math.max(256, Math.round(sampleRate/st*0.05));
+let lpL=0, lpR=0, lpSide=0, lpL2=0, lpR2=0, lpSide2=0, origE=0, cutE=0, used=0; const frameStats=[];
+let fOrig=0, fCut=0, fCentre=0, fSide=0, fCount=0;
+const flush = () => {
+if(fCount && fOrig > 0) frameStats.push({o:fOrig,c:fCut,dom:fCentre/(fSide+1e-12)});
+fOrig=fCut=fCentre=fSide=fCount=0;
+};
+for(let i=0;i<n;i+=st){
+const L=left[i], R=right[i], side=(L-R)/2, centre=(L+R)/2;
+lpL += alpha*(L-lpL); lpR += alpha*(R-lpR); lpSide += alpha*(side-lpSide);
+lpL2 += alpha*(lpL-lpL2); lpR2 += alpha*(lpR-lpR2); lpSide2 += alpha*(lpSide-lpSide2);
+const sideHigh = side - lpSide2;
+const cutL = lpL2 + sideHigh, cutR = lpR2 - sideHigh;
+fOrig += L*L + R*R; fCut += cutL*cutL + cutR*cutR;
+fCentre += centre*centre; fSide += side*side; fCount++;
+if(fCount >= frame) flush();
+}
+flush();
+frameStats.sort((a,b)=>a.dom-b.dom);
+const take = Math.max(1, Math.floor(frameStats.length*0.4));
+for(let i=0;i<Math.min(take,frameStats.length);i++){origE+=frameStats[i].o;cutE+=frameStats[i].c;used++;}
+if(!used || cutE <= 0) return { makeup:1, origRms:0, cutRms:0, frames:used};
+const makeup = Math.max(1, Math.min(2.5, Math.sqrt(origE/cutE)));
+return { makeup, origRms:Math.sqrt(origE/used/frame/2),
+cutRms:Math.sqrt(cutE/used/frame/2), frames:used};
+}
+function centreMakeupGain(makeup, percent){
+const p = Math.max(0, Math.min(100, percent)) / 100;
+const m = Math.max(1, Math.min(2.5, makeup || 1));
+return 1 + (m - 1) * (1 - p);
+}
+/* Offline approximation of the realtime graph for synthetic tests:
+low retained, centre-high scaled, side vocal-band gated
+(band approximated as side-high here), makeup applied. */
+function simulateCentreCut(left, right, percent, makeup, gateGain, sampleRate){
+const p = Math.max(0, Math.min(100, percent)) / 100;
+if(p >= 1) return { left:[...left], right:[...right]};
+const sr = sampleRate || 44100;
+const alpha = 1 - Math.exp(-2*Math.PI*180/sr);
+const g = centreMakeupGain(makeup, percent);
+const gate = gateGain == null? echoGateGain2(0.1, 0, percent): gateGain;
+let lpL=0, lpR=0, lpC=0, lpS=0, lpL2=0, lpR2=0, lpC2=0, lpS2=0;
+const outL=[], outR=[];
+for(let i=0;i<left.length;i++){
+const L=left[i], R=right[i], c=(L+R)/2, sd=(L-R)/2;
+lpL+=alpha*(L-lpL); lpR+=alpha*(R-lpR); lpC+=alpha*(c-lpC); lpS+=alpha*(sd-lpS);
+lpL2+=alpha*(lpL-lpL2); lpR2+=alpha*(lpR-lpR2); lpC2+=alpha*(lpC-lpC2); lpS2+=alpha*(lpS-lpS2);
+const cHigh=c-lpC2, sHigh=sd-lpS2;
+outL.push((lpL2 + p*cHigh + gate*sHigh)*g);
+outR.push((lpR2 + p*cHigh - gate*sHigh)*g);
+}
+return { left:outL, right:outR};
+}
+function playerTilePlan(song){
+if(!song) return { image:"", label:"Player", sub:""};
+const card = songCardPlan(song);
+return { image:card.image, label:song.title || "Player",
+sub:song.artist || ""};
+}
+
 /*PURE_END*/
 
 /* ---------- State ---------- */
@@ -2377,6 +2564,8 @@ let currentFolder = "All";
 let artistFilter = "", showArtists = false;
 let navState = { view:"home", tab:"" };
 let artistLang = "All";
+let kbLang = "pinyin", kbMode = "initials", kbQuery = "";
+try { const k = kbChoice(localStorage.getItem("ktv-kb-lang"), localStorage.getItem("ktv-kb-mode")); kbLang=k.lang; kbMode=k.mode;} catch(e){}
 let sortState = { mode:"title", dir:1 };
 try { const sv = JSON.parse(localStorage.getItem("ktv-sort") || "null");
   if(sv && SORT_CHIPS.some(x => x.mode === sv.mode))
@@ -2903,10 +3092,15 @@ function visibleSongs(){
   const q = navState.tab === "search"
     ? $("search").value.trim().toLowerCase() : "";
   const list = filterSongsByLanguage(songs, artistLang).filter(s => {
-    if(artistFilter && (s.artist||"") !== artistFilter) return false;
-    if(q && !(s.title+" "+s.artist+" "+s.language).toLowerCase().includes(q)) return false;
-    return true;
-  });
+if(artistFilter && (s.artist||"")!== artistFilter) return false;
+if(q &&!(s.title+" "+s.artist+" "+s.language).toLowerCase().includes(q) &&
+!matchesFullWord(s, q, kbLang, roman)) return false;
+if(navState.tab === "search" && kbQuery){
+if(kbMode === "initials" &&!matchesInitials(s, kbQuery, kbLang, roman)) return false;
+if(kbMode === "qwerty" &&!matchesFullWord(s, kbQuery, kbLang, roman)) return false;
+}
+return true;
+});
   return sortSongs(list, sortState);
 }
 function renderSortChips(){
@@ -3226,16 +3420,22 @@ function renderHome(){
   const grid = $("homeGrid"); if(!grid) return;
   grid.innerHTML = HOME_TILES.map((t,i) => {
     const icon = t.tab === "add"
-      ? '<span class="icon-pair">' + ICONS.link + ICONS.import + "</span>"
-      : ICONS[tileIcon(t.tab)];
-    return '<button type="button" class="home-tile tile-' +
-    tileTheme(t.tab, i) + (t.wide ? " wide" : "") +
-    '" data-home-tab="' + t.tab + '">' +
-    '<span class="tile-icon">' + icon + "</span>" +
-    '<span class="tile-label">' + esc(t.label) + "</span>" +
-    (homeTileCount(t.tab)
-      ? "<small>" + esc(homeTileCount(t.tab)) + "</small>" : "") +
-    "</button>";
+? '<span class="venn-circle venn-link">' + ICONS.link + '</span>' +
+'<span class="venn-circle venn-import">' + ICONS.import + "</span>"
+: ICONS[tileIcon(t.tab)];
+const plan = t.tab === "player"? playerTilePlan(byId(currentId)): null;
+const label = plan && currentId? plan.label: t.label;
+const sub = plan && currentId? plan.sub: homeTileCount(t.tab);
+const bg = plan && plan.image
+? "background-image:linear-gradient(180deg,rgba(0,0,0,.05),rgba(0,0,0,.72)),url('" + esc(plan.image) + "')": "";
+return '<button type="button" class="home-tile tile-' +
+tileTheme(t.tab, i) + (t.wide? " wide": "") +
+(bg? " player-art": "") +
+'" data-home-tab="' + t.tab + '" style="' + bg + '">' +
+'<span class="tile-icon' + (t.tab === "add"? " venn": "") + '">' + icon + "</span>" +
+'<span class="tile-label">' + esc(label) + "</span>" +
+(sub? "<small>" + esc(sub) + "</small>": "") +
+"</button>";
   }).join("");
   for(const b of grid.querySelectorAll("[data-home-tab]"))
     b.onclick = () => b.dataset.homeTab === "player"
@@ -3304,11 +3504,64 @@ $("tabPlayerBtn").onclick = openPlayer;
 $("settingsCheckUpdateBtn").onclick = () => checkForUpdates(false);
 function renderAll(){
   renderHome(); renderFolders(); renderSortChips(); renderArtists();
-  renderSongs(); renderQueue();
+ renderKeyboard(); renderSongs(); renderQueue();
 }
 /* Search tab: one bar, live. Library instantly, YouTube debounced,
    library first and deduped against YouTube results. */
 let searchDebounce = null, searchSeq = 0;
+function renderKeyboard(){
+const lr = $("kbLangRow"), mr = $("kbModeRow"), kk = $("kbKeys");
+if(!lr) return;
+lr.innerHTML = KB_LANGUAGES.map(x =>
+'<button type="button" class="kb-chip' + (kbLang===x.id?" active":"") +
+'" data-kb-lang="' + x.id + '">' + x.label + "</button>").join("");
+mr.innerHTML = KB_MODES.map(x =>
+'<button type="button" class="kb-chip' + (kbMode===x.id?" active":"") +
+'" data-kb-mode="' + x.id + '">' + x.label + "</button>").join("");
+$("initialsQuery").textContent = kbMode === "native"? "": kbQuery;
+if(kbMode === "native"){
+kk.innerHTML = "";
+$("search").placeholder = "Search songs";
+return;
+}
+const rows = kbMode === "qwerty"
+? ["QWERTYUIOP","ASDFGHJKL","ZXCVBNM"]
+: ["ABCDEFGHIJ","KLMNOPQRST","UVWXYZ"];
+kk.innerHTML = rows.map(r => '<div class="kb-row">' +
+[...r].map(c => '<button type="button" class="kb-key" data-kb-key="' + c + '">' + c + "</button>").join("") +
+"</div>").join("") +
+'<div class="kb-row">' +
+(kbMode === "qwerty"? '<button type="button" class="kb-key" data-kb-key=" ">Space</button>': "") +
+'<button type="button" class="kb-key" data-kb-key="\u232b">\u232b</button>' +
+'<button type="button" class="kb-key" data-kb-key="clear">Clear</button></div>';
+for(const b of lr.querySelectorAll("[data-kb-lang]"))
+b.onclick = () => { kbLang = b.dataset.kbLang;
+try{localStorage.setItem("ktv-kb-lang",kbLang);}catch(e){}
+renderKeyboard(); renderSongs();};
+for(const b of mr.querySelectorAll("[data-kb-mode]"))
+b.onclick = () => { kbMode = b.dataset.kbMode; kbQuery = "";
+try{localStorage.setItem("ktv-kb-mode",kbMode);}catch(e){}
+renderKeyboard(); renderSongs();
+if(kbMode === "native") $("search").focus();};
+for(const b of kk.querySelectorAll("[data-kb-key]"))
+b.onclick = () => {
+const k = b.dataset.kbKey;
+if(k === "clear") kbQuery = "";
+else if(k === "\u232b") kbQuery = kbQuery.slice(0,-1);
+else kbQuery += k;
+renderKeyboard(); renderSongs();
+/* QWERTY full words also search the stream source;
+initials stay library-only (stream search by initials
+returns noise - stated limit). */
+if(kbMode === "qwerty"){
+clearTimeout(searchDebounce);
+const q = kbQuery.trim();
+if(q.length < 2){ ytResults = []; renderYtResults(); setYtStatus("");}
+else searchDebounce = setTimeout(() => runYtSearch(q), 450);
+}
+document.querySelector('[data-kb-key="' + k + '"]')?.focus();
+};
+}
 $("search").addEventListener("input", () => {
   renderSongs();
   const q = $("search").value.trim();
@@ -3324,7 +3577,7 @@ $("playQueueBtn").onclick = () => { openPlayer(); if(!currentId) playNext(); };
 
 /* ---------- Lyrics: LRCLIB (deferred to first queue/play) ---------- */
 const lyricsInFlight = new Set();
-async function ensureLyrics(song, force, exact, manual){
+async function ensureLyrics(song, force, exact, manual, forceChoose){
   if(!song) return;
   if(lyricsInFlight.has(song.id)){
     if(manual) toast("Lyrics search already running for " + song.title);
@@ -3357,10 +3610,13 @@ async function ensureLyrics(song, force, exact, manual){
     const confident = pickConfidentLyrics(withLyrics, song.title, song.artist,
                                           song.duration ||
                                           (song.id === currentId ? currentDurationSec() : 0));
-    let chosen = confident;
-    if(!chosen && withLyrics.length)
+    let chosen = forceChoose? null: confident;
+if(forceChoose && withLyrics.length)
+chosen = await showChooser(song, withLyrics.slice(0, 8),
+"Choose lyrics for \"" + song.title + "\":");
+else if(!chosen && withLyrics.length)
       chosen = await showChooser(song, withLyrics.slice(0, 8));
-    else if(!chosen && manual)
+    else if(!chosen && (manual || forceChoose))
       // Manual search must always show the search UI, even with no
       // results - previously this silently did nothing visible.
       chosen = await showChooser(song, [],
@@ -3373,7 +3629,8 @@ async function ensureLyrics(song, force, exact, manual){
     // stays retryable (throttled by lyricsTryAt).
     song.lyricsChecked = !!(chosen || withLyrics.length);
     if(chosen){
-      if(!song.metaManual){
+if(forceChoose) song.lyricsManual = true;
+if(!song.metaManual){
         if(chosen.trackName) song.title = chosen.trackName;
         if(chosen.artistName) song.artist = chosen.artistName;
       }
@@ -3557,7 +3814,7 @@ $("lyricsCancel").onclick = () => $("lyricsModal").classList.remove("open");
 $("lyricsSave").onclick = async () => {
   const s = byId(editingSongId); if(!s) return;
   applyMetaEdit(s, $("lyricsArtist").value, $("lyricsSongTitle").value);
-  s.lyrics = $("lyricsText").value; s.lyricsChecked = true; s.romanCache = null;
+  s.lyrics = $("lyricsText").value; s.lyricsChecked = true; s.lyricsManual = true; s.romanCache = null;
   s.fetchedRoman = ""; s.romanSource = "";
   applyDetectedLanguage(s); fetchRomanisation(s).catch(()=>{});
   s.wordTimes = null; s.lineEnds = null; s.analysed = false; s.syncVersion = 2;
@@ -3715,6 +3972,18 @@ $("editFetchLyrics").onclick = async () => {
   await saveEditMeta(false);
   s.lyricsChecked = false; await ensureLyrics(s, true, true, true);
 };
+$("editChooseLyrics").onclick = async () => {
+const s = byId(editMetaSongId); if(!s) return;
+await saveEditMeta(false);
+s.lyricsChecked = false; await ensureLyrics(s, true, true, true, true);
+};
+$("chooseLyricsBtn").onclick = async () => {
+const s = byId(editingSongId); if(!s) return;
+applyMetaEdit(s, $("lyricsArtist").value, $("lyricsSongTitle").value);
+await idbPut(s); renderAll(); syncCatalogue();
+$("lyricsModal").classList.remove("open");
+s.lyricsChecked = false; await ensureLyrics(s, true, true, true, true);
+};
 $("editPasteLyrics").onclick = () => {
   const s = byId(editMetaSongId); if(!s) return;
   $("editMetaModal").classList.remove("open");
@@ -3757,6 +4026,7 @@ async function loadRoman(){
     if(res.ok) roman = await res.json();
   } catch(e){ roman = null; }
   const s = byId(currentId); if(s) buildLyricsLines(s);
+ renderSongs();
 }
 function buildLyricsLines(song){
   lyricsSongId = song.id;
@@ -4732,15 +5002,39 @@ function startCentreNodes(){
     hp.connect(ch === 0 ? sideBusL : sideBusR);
   }
   centreBus.connect(analyser);
-  centreBus.connect(centreGain);
-  centreGain.connect(merger, 0, 0); centreGain.connect(merger, 0, 1);
-  sideBusL.connect(sideGain); sideBusR.connect(sideGain);
-  const sideToL = mkGain(1), sideToR = mkGain(-1);
-  sideGain.connect(sideToL); sideToL.connect(merger, 0, 0);
-  sideGain.connect(sideToR); sideToR.connect(merger, 0, 1);
-  merger.connect(master); master.connect(audioCtx.destination);
-  centreNodes = {src, master, centreGain, sideGain, analyser, all,
-                 gateTimer:null, lastVocalAt:Date.now()};
+centreBus.connect(centreGain);
+centreGain.connect(merger, 0, 0); centreGain.connect(merger, 0, 1);
+/* 1.66: side split. Vocal band (250-3800Hz, where stereo vocal
+reverb/echo lives) goes through the gated gain; side outside
+that band stays full so stereo instruments keep their width. */
+const sideIn = mkGain(1);
+sideBusL.connect(sideIn); sideBusR.connect(sideIn);
+const bandHp = mkFilter("highpass"); bandHp.frequency.value = prm.vocalBandLowHz;
+const bandLp = mkFilter("lowpass"); bandLp.frequency.value = prm.vocalBandHighHz;
+sideIn.connect(bandHp); bandHp.connect(bandLp); bandLp.connect(sideGain);
+const restLp = mkFilter("lowpass"); restLp.frequency.value = prm.vocalBandLowHz;
+const restHp = mkFilter("highpass"); restHp.frequency.value = prm.vocalBandHighHz;
+const restGain = mkGain(1);
+sideIn.connect(restLp); restLp.connect(restGain);
+sideIn.connect(restHp); restHp.connect(restGain);
+const sideToL = mkGain(1), sideToR = mkGain(-1);
+sideGain.connect(sideToL); sideToL.connect(merger, 0, 0);
+sideGain.connect(sideToR); sideToR.connect(merger, 0, 1);
+const restToL = mkGain(1), restToR = mkGain(-1);
+restGain.connect(restToL); restToL.connect(merger, 0, 0);
+restGain.connect(restToR); restToR.connect(merger, 0, 1);
+/* Makeup gain (measured instrument drop) + limiter so the
+boost cannot clip. Master stays the volume control. */
+const makeupGain = mkGain(centreMakeupGain(
+centreBuffer.makeup || 1, vocalPercent));
+const limiter = audioCtx.createDynamicsCompressor();
+limiter.threshold.value = -3; limiter.knee.value = 0;
+limiter.ratio.value = 12; limiter.attack.value = 0.003;
+limiter.release.value = 0.25; all.push(limiter);
+merger.connect(makeupGain); makeupGain.connect(limiter);
+limiter.connect(master); master.connect(audioCtx.destination);
+centreNodes = {src, master, centreGain, sideGain, makeupGain,
+analyser, all, gateTimer:null, lastVocalAt:Date.now()};
   const offset = Math.max(0, Math.min(media.currentTime || 0,
     centreBuffer.buffer.duration - 0.05));
   try { src.start(0, offset); }
@@ -4837,7 +5131,16 @@ async function loadCentreBuffer(song){
     }
     if(!buffer) buffer = await nativeCentreBuffer(song);
     if(currentId !== song.id) return;
-    centreBuffer = {songId: song.id, buffer};
+    let makeup = 1;
+try {
+if(buffer.numberOfChannels >= 2){
+const stats = analyseCentreMakeup(
+buffer.getChannelData(0), buffer.getChannelData(1),
+buffer.sampleRate, 4);
+makeup = stats.makeup;
+}
+} catch(e){ makeup = 1;}
+centreBuffer = {songId: song.id, buffer, makeup};
     if(vocalPercent < 100 && !stemsAudibleConfirmed())
       startCentreNodes();
   } catch(e){
@@ -5397,8 +5700,12 @@ function applyVocal(){
      !stemsAudibleConfirmed()){
     if(centreNodes && centreAudibleConfirmed()){
       centreNodes.centreGain.gain.setTargetAtTime(
-        improvedCentreParams(vocalPercent).centre,
-        audioCtx.currentTime, 0.03);
+improvedCentreParams(vocalPercent).centre,
+audioCtx.currentTime, 0.03);
+if(centreNodes.makeupGain)
+centreNodes.makeupGain.gain.setTargetAtTime(
+centreMakeupGain(centreBuffer && centreBuffer.makeup || 1,
+vocalPercent), audioCtx.currentTime, 0.03);
       centreNodes.master.gain.value = volumePercent/100;
     } else if(!media.paused) syncCentrePlayback();
   } else if(centreNodes) stopCentreNodes();
@@ -6082,7 +6389,7 @@ window.addEventListener("message", e => {
 
 
 /* ---------- App updates (public GitHub repo, no token) ---------- */
-const APP_VERSION = "1.65", APP_VERSION_CODE = 66;
+const APP_VERSION = "1.66", APP_VERSION_CODE = 67;
 const UPDATE_REPO = "UK-BreadEnjoyer/freya-ktv";
 function cmpVer(a,b){ const pa=String(a).replace(/^v/,"").split(".").map(Number), pb=String(b).replace(/^v/,"").split(".").map(Number);
   for(let i=0;i<Math.max(pa.length,pb.length);i++){ const d=(pa[i]||0)-(pb[i]||0); if(d) return d; } return 0; }
