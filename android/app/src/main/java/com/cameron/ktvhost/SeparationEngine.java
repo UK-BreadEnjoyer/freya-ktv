@@ -5,13 +5,15 @@ import android.content.Context;
 import java.io.File;
 
 /**
- * ============================================================
- *  TODO Cameron: THIS IS YOUR HOOK. Implement this interface with
- *  your own separation code, then swap StubSeparationEngine
- *  for it in StemSeparator's constructor (one line). Everything
- *  else - buttons, queue, progress, cancel, stem cache, stem
- *  playback routing - already works and needs no changes.
- * ============================================================
+ * Separation engine contract. Two implementations ship:
+ * DspSeparationEngine ("dsp" method, fast adaptive spectral
+ * DSP, see DspSeparationCore) and AiSeparationEngine ("ai"
+ * method, UVR MDX-Net ONNX, best quality, model download,
+ * minutes per song). StemSeparator selects by method name;
+ * instant centre cut in the web player is the third option.
+ * Everything else - buttons, queue, progress, cancel, stem
+ * cache, stem playback routing - is plumbing that needs no
+ * changes.
  *
  * Contract:
  *  - separate() runs on a background thread. Block as long as
@@ -53,6 +55,11 @@ interface SeparationEngine {
     }
 
     boolean isAvailable();
+
+    /** Called when the running job is cancelled, in addition to
+     *  the worker thread being interrupted and Cancellation
+     *  turning true. Engines with worker pools shut them down. */
+    default void onCancel() { }
 
     void separate(Context ctx, String songId, File sourceFile,
                   File vocalOut, File instOut,

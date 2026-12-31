@@ -27,13 +27,18 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Separation plumbing ONLY (1.67): stem cache, job lifecycle
+ * Separation plumbing: stem cache, job lifecycle
  * (progress/cancel/status), song upload, centre-cut audio
- * extraction, and stem playback file lookup. The actual
- * separation engine was removed at Cameron's request - he will
- * add his own. Plug it in via {@link SeparationEngine}:
- * replace {@link StubSeparationEngine} in the constructor below
- * (see README "Adding your own separation engine").
+ * extraction, and stem playback file lookup. Two engines plug
+ * in via {@link SeparationEngine}, selected per job by method
+ * name: "dsp" ({@link DspSeparationEngine}, fast adaptive
+ * spectral DSP, always available) and "ai"
+ * ({@link AiSeparationEngine}, UVR MDX-Net ONNX restored from
+ * pre-1.67, best quality, needs the one-time model download).
+ * Instant centre cut in the web player is the third option.
+ * Both engines write the same stem pair; re-separating with
+ * the other method replaces it (last method wins, recorded
+ * for stemInfo).
  *
  * Existing stems from older versions still play: stemStatus()
  * reports "ready" when both cached files exist, and the page
@@ -48,8 +53,14 @@ final class StemSeparator {
 
     private final Context ctx;
     private final Progress progress;
-    /** TODO Cameron: swap StubSeparationEngine for your engine. */
-    private final SeparationEngine engine = new StubSeparationEngine();
+    /** Fast adaptive spectral DSP engine ("dsp" method). */
+    private final SeparationEngine dspEngine = new DspSeparationEngine();
+    /** UVR MDX-Net ONNX engine ("ai" method); created in the
+     *  constructor because it needs Context + progress for the
+     *  model download and crash-marker handling. */
+    private final AiSeparationEngine aiEngine;
+    private volatile SeparationEngine busyEngine = null;
+    volatile String busyMethod = "";
     volatile String busySongId = null;
     volatile int busyPercent = 0;
     volatile String busyStage = "";
@@ -62,12 +73,38 @@ final class StemSeparator {
     StemSeparator(Context ctx, Progress progress) {
         this.ctx = ctx.getApplicationContext();
         this.progress = progress;
-        // Clear stale state from the removed engine (crash
-        // markers / persisted errors) so old messages never show.
-        ctx.getSharedPreferences("ktv", Context.MODE_PRIVATE).edit()
-                .remove("sepAttempt").remove("sepBenchAttempt")
-                .remove("lastSepError").remove("lastSepInfo")
-                .apply();
+        this.aiEngine = new AiSeparationEngine(this.ctx, progress);
+    }
+
+    /** Normalise a method name from the web bridge: "ai" (also
+     *  "onnx"/"uvr"/"mdx") selects the AI engine; anything else,
+     *  including null/empty, is the always-available "dsp". */
+    static String normalizeMethod(String method) {
+        if (method != null) {
+            String m = method.trim().toLowerCase(java.util.Locale.US);
+            if (m.equals("ai") || m.equals("onnx") || m.equals("uvr")
+                    || m.equals("mdx")) {
+                return "ai";
+            }
+        }
+        return "dsp";
+    }
+
+    private SeparationEngine engineFor(String method) {
+        return "ai".equals(method) ? aiEngine : dspEngine;
+    }
+
+    /** Availability of one method for the page:
+     *  dsp -> "ready"; ai -> "ready" | "missing" |
+     *  "downloading:<pct>" | "error:<message>". */
+    String methodStatus(String method) {
+        String m = normalizeMethod(method);
+        return "ai".equals(m) ? aiEngine.modelStatus() : "ready";
+    }
+
+    /** Both methods at once, e.g. "dsp:ready,ai:missing". */
+    String methodsSummary() {
+        return "dsp:ready,ai:" + aiEngine.modelStatus();
     }
 
     private File stemsDir() {
@@ -119,10 +156,11 @@ final class StemSeparator {
         return id == null ? "song" : id.replaceAll("[^A-Za-z0-9_-]", "_");
     }
 
-    /** Engine availability for the page: "ready" when a real
-     *  engine is plugged in, "unavailable" with the stub. */
+    /** AI model status for the page (pre-1.67 semantics):
+     *  "missing" | "downloading:<pct>" | "ready" |
+     *  "error:<message>". DSP needs no model; see methodStatus. */
     String modelStatus() {
-        return engine.isAvailable() ? "ready" : "unavailable";
+        return aiEngine.modelStatus();
     }
 
     /**
@@ -189,13 +227,17 @@ final class StemSeparator {
             sb.append(f.getName()).append(" ")
               .append(f.exists() ? (f.length() / 1024) + "KB" : "missing");
         }
+        String method = ctx.getSharedPreferences("ktv",
+                Context.MODE_PRIVATE)
+                .getString("stemMethod:" + sanitize(songId), "");
+        if (!method.isEmpty()) sb.append(", method=").append(method);
         return sb.toString();
     }
 
-    /** Separation status line for settings diagnostics. */
+    /** Separation status line for settings diagnostics
+     *  (last AI separation timing/provider + last error). */
     String stemTiming() {
-        return engine.isAvailable() ? ""
-                : "Separation not available yet";
+        return aiEngine.stemTiming();
     }
 
     String stemStatus(String songId) {
@@ -214,10 +256,11 @@ final class StemSeparator {
         return "none";
     }
 
-    /** Kept for bridge compatibility; there is no model to
-     *  download any more. Reports unavailable, never blocks. */
-    synchronized void downloadModel() {
-        progress.onProgress("model", "", 0, modelStatus());
+    /** Download the AI model once (33 MB, SHA-256 verified);
+     *  progress arrives as kind="model" callbacks. No-op when
+     *  already ready/downloading. */
+    void downloadModel() {
+        aiEngine.downloadModel();
     }
 
     // ---- song bytes arrive from JS in base64 chunks (imported songs) ----
@@ -243,19 +286,35 @@ final class StemSeparator {
         }
     }
 
-    /** Separate the just-uploaded song file. */
+    /** Separate the just-uploaded song file (default "dsp"). */
     void separateUploaded(String songId) {
+        separateUploaded(songId, "dsp");
+    }
+
+    /** Separate the just-uploaded song file with the given
+     *  method ("dsp" | "ai"). Returns false if another job is
+     *  busy or the AI model is not downloaded yet. */
+    boolean separateUploaded(String songId, String method) {
         try {
             uploadClose();
         } catch (IOException ignored) { }
         File src = uploadFile;
-        start(songId, () -> new FileInputStream(src), src);
+        return start(songId, () -> new FileInputStream(src), src, method);
     }
 
-    /** Separate a watched-folder song straight from its document URI. */
+    /** Separate a watched-folder song straight from its document
+     *  URI (default "dsp"). */
     void separateDoc(String songId, String docUri) {
+        separateDoc(songId, docUri, "dsp");
+    }
+
+    /** Separate a watched-folder song with the given method
+     *  ("dsp" | "ai"). Returns false if busy / AI model missing. */
+    boolean separateDoc(String songId, String docUri, String method) {
         Uri uri = Uri.parse(docUri);
-        start(songId, () -> ctx.getContentResolver().openInputStream(uri), null);
+        return start(songId,
+                () -> ctx.getContentResolver().openInputStream(uri),
+                null, method);
     }
 
     // ---- instant centre-cut audio extraction (1.58) ----
@@ -403,6 +462,8 @@ final class StemSeparator {
     void cancel(String songId) {
         if (songId != null && songId.equals(busySongId)) {
             cancelledSongId = songId;
+            SeparationEngine e = busyEngine;
+            if (e != null) e.onCancel();
             Thread t = busyThread;
             if (t != null) t.interrupt();
         }
@@ -421,12 +482,23 @@ final class StemSeparator {
         progress.onProgress("stem", songId, pct, "processing");
     }
 
-    private synchronized void start(String songId, SourceOpener opener,
-                                    File tempSrc) {
+    private synchronized boolean start(String songId,
+                                       SourceOpener opener,
+                                       File tempSrc, String method) {
         if (busySongId != null) {
-            return;
+            return false;
+        }
+        final String sepMethod = normalizeMethod(method);
+        final SeparationEngine engine = engineFor(sepMethod);
+        if (!engine.isAvailable()) {
+            lastError = sanitize(songId)
+                    + ":AI model not downloaded yet";
+            progress.onProgress("stem", songId, 0, "error");
+            return false;
         }
         busySongId = songId;
+        busyMethod = sepMethod;
+        busyEngine = engine;
         busyPercent = 0;
         busyStage = "starting";
         cancelledSongId = null;
@@ -491,11 +563,27 @@ final class StemSeparator {
                     throw new IOException("could not save stems");
                 }
                 lastError = null;
+                ctx.getSharedPreferences("ktv", Context.MODE_PRIVATE)
+                        .edit().putString(
+                                "stemMethod:" + sanitize(songId),
+                                sepMethod).apply();
                 touch(songId);
                 busyStage = "";
                 progress.onProgress("stem", songId, 100, "ready");
             } catch (Throwable e) {
                 lastError = sanitize(songId) + ":" + friendly(e);
+                if ("ai".equals(sepMethod)) {
+                    android.content.SharedPreferences.Editor ed =
+                            ctx.getSharedPreferences("ktv",
+                                    Context.MODE_PRIVATE).edit();
+                    if ("cancelled".equals(friendly(e))) {
+                        ed.remove("lastSepError");
+                    } else {
+                        ed.putString("lastSepError",
+                                String.valueOf(lastError));
+                    }
+                    ed.apply();
+                }
                 deleteTempStems(songId);
                 progress.onProgress("stem", songId, 0, "error");
             } finally {
@@ -506,10 +594,13 @@ final class StemSeparator {
                 busyPercent = 0;
                 busyStage = "";
                 busyThread = null;
+                busyEngine = null;
+                busyMethod = "";
             }
         }, "ktv-stem-separate");
         busyThread = worker;
         worker.start();
+        return true;
     }
 
     /** Decode any audio/video file to stereo float PCM at 44.1 kHz. */
@@ -665,7 +756,7 @@ final class StemSeparator {
         return mix;
     }
 
-    private static String friendly(Throwable e) {
+    static String friendly(Throwable e) {
         // A cancel (user, delete, or the queue making room) interrupts the
         // worker. That is a cancel, not an error to show ("InterruptedException").
         for (Throwable c = e; c != null; c = c.getCause()) {
@@ -687,6 +778,17 @@ final class StemSeparator {
             return "separation failed - tap Separate vocals to retry";
         }
         return m;
+    }
+
+    /** ".m4a.tmp" path -> matching ".wav.tmp" path, for the
+     *  WAV fallback when the AAC encoder is unavailable. */
+    static File wavTmp(File m4aTmp) {
+        String name = m4aTmp.getName();
+        if (name.endsWith(".m4a.tmp")) {
+            name = name.substring(0,
+                    name.length() - ".m4a.tmp".length()) + ".wav.tmp";
+        }
+        return new File(m4aTmp.getParentFile(), name);
     }
 
     interface StemWriter extends AutoCloseable {
