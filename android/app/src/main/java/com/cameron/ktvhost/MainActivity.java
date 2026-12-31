@@ -1264,9 +1264,17 @@ public class MainActivity extends Activity {
                     }
                 }
             }
-            if (contentLength < 0 || contentLength > 65536) {
+            boolean ctlUpload = "POST".equals(method)
+                    && "/ctl/upload".equals(path);
+            int bodyLimit = "/ctl/cmd".equals(path) ? 262144 : 65536;
+            if (contentLength < 0 || (!ctlUpload
+                    && contentLength > bodyLimit)) {
                 send(client, 413, "application/json",
                         "{\"ok\":false,\"error\":\"too large\"}");
+                return;
+            }
+            if (ctlUpload) {
+                handleCtlUpload(client, in, query, contentLength);
                 return;
             }
             String body = "";
@@ -1455,6 +1463,58 @@ public class MainActivity extends Activity {
         send(client, 200, "application/json; charset=utf-8", ctlStateJson);
     }
 
+    /** Controller file upload: raw body streamed to the imports
+     *  cache; host web imports it like an Open-with file. Room
+     *  code gates it; name is sanitised; 500MB cap. */
+    private void handleCtlUpload(Socket client, InputStream in,
+            String query, int contentLength) throws IOException {
+        Map<String, String> params = parseQuery(query);
+        if (!roomCode.equals(params.getOrDefault("code", "").trim())) {
+            send(client, 403, "application/json",
+                    "{\"ok\":false,\"error\":\"wrong code\"}");
+            return;
+        }
+        if (contentLength <= 0 || contentLength > 500L * 1024 * 1024) {
+            send(client, 413, "application/json",
+                    "{\"ok\":false,\"error\":\"too large\"}");
+            return;
+        }
+        String name = params.getOrDefault("name", "song.mp3");
+        name = name.replaceAll("[^A-Za-z0-9._ \u4e00-\u9fff-]", "_");
+        if (name.isEmpty() || name.startsWith(".")) name = "song.mp3";
+        if (name.length() > 120) name = name.substring(name.length() - 120);
+        File dir = new File(getCacheDir(), "imports");
+        if (!dir.exists()) dir.mkdirs();
+        File out = new File(dir, name);
+        int suffix = 1;
+        while (out.exists()) {
+            int dot = name.lastIndexOf('.');
+            String stem = dot > 0 ? name.substring(0, dot) : name;
+            String ext = dot > 0 ? name.substring(dot) : "";
+            out = new File(dir, stem + " (" + (++suffix) + ")" + ext);
+        }
+        long remaining = contentLength;
+        byte[] buffer = new byte[65536];
+        try (java.io.FileOutputStream fos =
+                new java.io.FileOutputStream(out)) {
+            while (remaining > 0) {
+                int n = in.read(buffer, 0,
+                        (int) Math.min(buffer.length, remaining));
+                if (n < 0) break;
+                fos.write(buffer, 0, n);
+                remaining -= n;
+            }
+        }
+        if (remaining > 0) {
+            out.delete();
+            send(client, 400, "application/json",
+                    "{\"ok\":false,\"error\":\"incomplete\"}");
+            return;
+        }
+        pendingImports.add(out.getName());
+        send(client, 200, "application/json", "{\"ok\":true}");
+    }
+
     private void handleCtlCmd(Socket client, String body)
             throws IOException {
         JSONObject payload;
@@ -1548,6 +1608,57 @@ public class MainActivity extends Activity {
                     out.put("to", to);
                     return out;
                 }
+                case "song-edit": case "song-lyrics":
+                case "song-delete": case "separate": {
+                    String songId = payload.optString("songId", "").trim();
+                    if (songId.isEmpty() || songId.length() > 200) {
+                        return null;
+                    }
+                    out.put("songId", songId);
+                    if ("song-edit".equals(name)) {
+                        String title = cap(payload.optString(
+                                "title", "").trim(), 200);
+                        if (title.isEmpty()) return null;
+                        out.put("title", title);
+                        out.put("artist", cap(payload.optString(
+                                "artist", "").trim(), 200));
+                        String language = payload.optString(
+                                "language", "Other");
+                        out.put("language", java.util.Arrays.asList(
+                                "Mandarin", "Cantonese", "Japanese",
+                                "Korean", "English", "Tagalog", "Other")
+                                .contains(language) ? language : "Other");
+                        String paired = payload.optString(
+                                "pairedYtId", "");
+                        out.put("pairedYtId", paired.matches(
+                                "[A-Za-z0-9_-]{11}") ? paired : "");
+                        out.put("trimStart", Math.max(0, Math.min(86400,
+                                payload.optDouble("trimStart", 0))));
+                        out.put("trimEnd", Math.max(0, Math.min(86400,
+                                payload.optDouble("trimEnd", 0))));
+                    }
+                    if ("song-lyrics".equals(name)) {
+                        out.put("lyrics", cap(payload.optString(
+                                "lyrics", ""), 60000));
+                        out.put("title", cap(payload.optString(
+                                "title", "").trim(), 200));
+                        out.put("artist", cap(payload.optString(
+                                "artist", "").trim(), 200));
+                    }
+                    return out;
+                }
+                case "sep-method": {
+                    String method = payload.optString("method", "");
+                    if (!method.equals("centre") && !method.equals("dsp")
+                            && !method.equals("ai")) return null;
+                    out.put("method", method);
+                    return out;
+                }
+                case "sep-all":
+                    return out;
+                case "auto-sep":
+                    out.put("enabled", payload.optBoolean("enabled"));
+                    return out;
                 case "vocal": case "volume": {
                     if (!payload.has("percent")) return null;
                     double percent = payload.optDouble("percent",

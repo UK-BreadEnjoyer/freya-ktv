@@ -260,3 +260,36 @@ cards/queue/catalogue/controller state re-rendered).
   a controller cannot start the local player. Transport/vocal/volume
   controls live in the controller Queue panel. Host/local Player
   unchanged.
+
+## 1.72 — Controller IS the normal menu; TV tiles; Versions
+- Controller: separate controller view/tabs/button removed. Join
+  room is a small modal; once joined the normal home tiles/tabs/
+  cards/song settings browse and edit the HOST library (local
+  library stashed, restored on Leave room; host songs never enter
+  the local DB/queue). Player tile becomes Leave room; no local
+  player. Queue reorder/remove, transport/vocal/volume (Queue
+  tab, both modes), edit name/artist/language/trim/video link,
+  fetch/choose/paste lyrics, delete, Separate, separation
+  method/auto/Separate-all in Settings, YouTube queue and file
+  upload (`POST /ctl/upload`, room-code gated, streamed to the
+  host imports cache) all apply on the host and sync back.
+  State now carries lyrics/paired/stream id/trim/settings
+  (room-code gated LAN only; still no files/URIs/artwork).
+- Add your own songs tile: single upload icon (Venn icons gone).
+- TV home tiles (from Cameron's TV photo): overscan-safe padding
+  (3.5vw/3.2vh), icon centred upper and smaller, label
+  bottom-right smaller — no label-over-icon overlap, no right-edge
+  clipping, Add label fits.
+- Settings → Versions: all GitHub releases listed, current
+  marked, tap installs that version via the existing in-app
+  download/install flow; older versions warn Android may block
+  downgrades (uninstall first if it does).
+- Smarter naming/lyrics: known artist aliases canonicalised
+  (GEM/G.E.M./邓紫棋 -> G.E.M.邓紫棋, Joker Xue -> 薛之谦, Jay
+  Chou -> 周杰伦, ...), known-artist side wins in either title
+  order, brackets/official-MV/feat stripped. Lyrics search tries
+  title x every artist variant, swapped artist/title, title
+  variants, then LRCLIB free-text queries; confident pick accepts
+  pinyin title vs Chinese track name (paomo vs 泡沫) on artist
+  alias + close duration. Chosen lyrics rename the song to the
+  real track/artist unless manually edited.
