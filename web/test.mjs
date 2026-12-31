@@ -183,7 +183,7 @@ assert.ok(html.includes("https://api.piped.private.coffee"),
           "proven search instance present"); n++;
 assert.ok(html.includes('"https://com.cameron.ktvhost"'),
           "embed loads from app-ID origin"); n++;
-assert.ok(html.includes('APP_VERSION = "1.74"'), "version label current"); n++;
+assert.ok(html.includes('APP_VERSION = "1.75"'), "version label current"); n++;
 const embedPage = readFileSync(join(here, "yt-embed.html"), "utf8");
 assert.ok(embedPage.includes('APP_ORIGIN'), "embed sets origin identity"); n++;
 assert.ok(!/attempt === 2[\\s\\S]{0,80}plainFallback/.test(embedPage),
@@ -917,11 +917,11 @@ eq(ARTIST_LANG_CHIPS, ["All","CN","HK","KR","JP","EN","Other"]);
             html.includes("runYtSearch(q)"), "live search as typing"); n++;
 }
 // Version strings
-assert.ok(html.includes("v1.74") && html.includes('APP_VERSION = "1.74"') &&
-          html.includes("APP_VERSION_CODE = 75"), "1.74 version strings"); n++;
+assert.ok(html.includes("v1.75") && html.includes('APP_VERSION = "1.75"') &&
+          html.includes("APP_VERSION_CODE = 76"), "1.75 version strings"); n++;
 const gradle152 = readFileSync(join(here, "../android/app/build.gradle"), "utf8");
-assert.ok(gradle152.includes("versionCode 75") &&
-          gradle152.includes('versionName "1.74"'), "gradle 1.74 vc75"); n++;
+assert.ok(gradle152.includes("versionCode 76") &&
+          gradle152.includes('versionName "1.75"'), "gradle 1.75 vc76"); n++;
 console.log("1.53 batch: " + n + " assertions total");
 
 // 1.53 centre cut: p=1 identity, p=0 side only, routing modes.
@@ -1960,3 +1960,16 @@ console.log("1.73 control/discovery tests ok, " + n + " assertions total");
             "native text-input validated"); n++;
 }
 console.log("1.74 remote keyboard tests ok, " + n + " assertions total");
+
+// 1.75 assets copy must match web (1.72-1.74 shipped stale assets).
+{
+  const assetsHtml = readFileSync(join(here,
+    "../android/app/src/main/assets/index.html"), "utf8");
+  eq(assetsHtml, html);
+  const workflow = readFileSync(join(here,
+    "../.github/workflows/build-apk.yml"), "utf8");
+  assert.ok(workflow.includes(
+    "cp web/index.html android/app/src/main/assets/index.html"),
+    "workflow syncs web assets before build"); n++;
+}
+console.log("1.75 assets tests ok, " + n + " assertions total");

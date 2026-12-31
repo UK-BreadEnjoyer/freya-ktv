@@ -316,3 +316,9 @@ cards/queue/catalogue/controller state re-rendered).
   value (password fields blank — value never sent). Send fills
   the host field and fires input/change. Room-code gated LAN
   only, 4000-char cap, values never logged/toasted.
+
+## 1.75 — Assets sync fix
+- 1.72–1.74 APKs shipped the stale 1.71 assets/index.html copy
+  (web/ was updated, assets/ was not). Assets copy synced,
+  workflow now copies web/index.html into assets before every
+  build, test asserts they match. Update straight to 1.75.
