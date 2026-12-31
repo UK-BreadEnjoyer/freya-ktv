@@ -183,7 +183,7 @@ assert.ok(html.includes("https://api.piped.private.coffee"),
           "proven search instance present"); n++;
 assert.ok(html.includes('"https://com.cameron.ktvhost"'),
           "embed loads from app-ID origin"); n++;
-assert.ok(html.includes('APP_VERSION = "1.73"'), "version label current"); n++;
+assert.ok(html.includes('APP_VERSION = "1.74"'), "version label current"); n++;
 const embedPage = readFileSync(join(here, "yt-embed.html"), "utf8");
 assert.ok(embedPage.includes('APP_ORIGIN'), "embed sets origin identity"); n++;
 assert.ok(!/attempt === 2[\\s\\S]{0,80}plainFallback/.test(embedPage),
@@ -917,11 +917,11 @@ eq(ARTIST_LANG_CHIPS, ["All","CN","HK","KR","JP","EN","Other"]);
             html.includes("runYtSearch(q)"), "live search as typing"); n++;
 }
 // Version strings
-assert.ok(html.includes("v1.73") && html.includes('APP_VERSION = "1.73"') &&
-          html.includes("APP_VERSION_CODE = 74"), "1.73 version strings"); n++;
+assert.ok(html.includes("v1.74") && html.includes('APP_VERSION = "1.74"') &&
+          html.includes("APP_VERSION_CODE = 75"), "1.74 version strings"); n++;
 const gradle152 = readFileSync(join(here, "../android/app/build.gradle"), "utf8");
-assert.ok(gradle152.includes("versionCode 74") &&
-          gradle152.includes('versionName "1.73"'), "gradle 1.73 vc74"); n++;
+assert.ok(gradle152.includes("versionCode 75") &&
+          gradle152.includes('versionName "1.74"'), "gradle 1.74 vc75"); n++;
 console.log("1.53 batch: " + n + " assertions total");
 
 // 1.53 centre cut: p=1 identity, p=0 side only, routing modes.
@@ -1930,3 +1930,33 @@ console.log("1.72 naming tests ok, " + n + " assertions total");
             "multicast permission for discovery"); n++;
 }
 console.log("1.73 control/discovery tests ok, " + n + " assertions total");
+
+// 1.74 remote keyboard: Type on TV, host focus prompt.
+{
+  eq(ctlCmd({cmd:"text-input", fieldId:"editArtist", value:"邓紫棋"}),
+     {cmd:"text-input", fieldId:"editArtist", value:"邓紫棋"});
+  const stF = ctlState({focusedField:{id:"apiKey", label:"API key",
+    value:"secret-value", password:true}});
+  eq(stF.focusedField.value, ""); // password never sent to controller
+  eq(stF.focusedField.label, "API key");
+  const stF2 = ctlState({focusedField:{id:"search", label:"Search",
+    value:"paomo"}});
+  eq(stF2.focusedField.value, "paomo");
+  eq(ctlState({}).focusedField, null);
+  for(const id of ["ctlTypeText","ctlTypeSendBtn","settingsTypeText",
+      "settingsTypeSendBtn","typePromptModal","typePromptText",
+      "typePromptSendBtn"])
+    assert.ok(html.includes('id="' + id + '"'), "type " + id), n++;
+  assert.ok(html.includes("maybePromptTypeField") &&
+            html.includes("hostFocusedField") &&
+            html.includes('cmd:"text-input"'),
+            "focus prompt + send wired"); n++;
+  assert.ok(!html.includes('toast("Text received: "'),
+            "typed value never logged/toasted"); n++;
+  const mainJava = readFileSync(join(here,
+    "../android/app/src/main/java/com/cameron/ktvhost/MainActivity.java"),
+    "utf8");
+  assert.ok(mainJava.includes('"text-input"'),
+            "native text-input validated"); n++;
+}
+console.log("1.74 remote keyboard tests ok, " + n + " assertions total");

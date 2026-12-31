@@ -307,3 +307,12 @@ cards/queue/catalogue/controller state re-rendered).
   host replies only to its own code), manual IP fallback shown
   only if discovery fails. Host shows IP below room code only
   until a controller connects, then hides it.
+
+## 1.74 — Remote keyboard (Type on TV)
+- Controller Control window + Settings: "Type on TV" box,
+  paste/type and Send. When the host/TV focuses a text field
+  (search, edit name/artist, lyrics paste, link, settings keys)
+  the controller is prompted with that field's label and current
+  value (password fields blank — value never sent). Send fills
+  the host field and fires input/change. Room-code gated LAN
+  only, 4000-char cap, values never logged/toasted.

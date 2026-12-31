@@ -1777,6 +1777,12 @@ public class MainActivity extends Activity {
                 }
                 case "sep-all":
                     return out;
+                case "text-input":
+                    out.put("fieldId", cap(payload.optString(
+                            "fieldId", ""), 80));
+                    out.put("value", cap(payload.optString(
+                            "value", ""), 4000));
+                    return out;
                 case "seek": {
                     double delta = payload.optDouble("delta", 0);
                     if (delta == 0 || Math.abs(delta) > 3600

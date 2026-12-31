@@ -534,7 +534,7 @@ body.tv-mode .home-tile small{font-size:.95rem}
 </head>
 <body>
 <header>
-  <h1>FREYA <span>KTV</span> <small style="color:var(--muted);font-size:.95rem">v1.73</small></h1>
+  <h1>FREYA <span>KTV</span> <small style="color:var(--muted);font-size:.95rem">v1.74</small></h1>
   <button class="btn" id="checkUpdateBtn" type="button">Check for updates</button>
   <span id="updateStatus" role="status" style="color:var(--muted)"></span>
   <span id="updateAction"></span>
@@ -642,6 +642,12 @@ body.tv-mode .home-tile small{font-size:.95rem}
           <span id="roomInfo" role="status" style="font-weight:800"></span>
           <button class="btn big-action" id="settingsJoinRoomBtn" type="button">Join room</button>
           <button class="ghost big-action hidden" id="settingsDisconnectBtn" type="button">Leave room</button>
+        </div>
+        <div class="toolbar hidden" id="typeOnTvRow">
+          <label>Type on TV
+            <textarea id="settingsTypeText" rows="2" autocomplete="off"></textarea>
+          </label>
+          <button class="btn big-action" id="settingsTypeSendBtn" type="button">Send</button>
         </div>
       </div>
       <div class="settings-group">
@@ -873,11 +879,28 @@ body.tv-mode .home-tile small{font-size:.95rem}
         <span class="step-label">Volume</span>
       </div>
     </div>
+    <label>Type on TV
+      <textarea id="ctlTypeText" rows="2" autocomplete="off"></textarea>
+    </label>
     <div class="modal-actions" style="justify-content:flex-start">
+      <button class="btn big-action" id="ctlTypeSendBtn" type="button">Send</button>
       <button class="ghost big-action" id="ctlQueueBtn" type="button">Queue</button>
       <button class="ghost big-action" id="ctlSettingsBtn" type="button">Settings</button>
       <button class="ghost big-action" id="ctlLeaveBtn" type="button" style="color:var(--danger)">Leave room</button>
       <button class="btn big-action" id="ctlCloseBtn" type="button">Close</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="typePromptModal" role="dialog" aria-modal="true" aria-labelledby="typePromptTitle">
+  <div class="modal-card">
+    <h2 id="typePromptTitle">Type on TV</h2>
+    <label><span id="typePromptLabel">Text</span>
+      <textarea id="typePromptText" rows="3" autocomplete="off"></textarea>
+    </label>
+    <div class="modal-actions">
+      <button class="ghost" id="typePromptCancelBtn" type="button">Cancel</button>
+      <button class="btn big-action" id="typePromptSendBtn" type="button">Send</button>
     </div>
   </div>
 </div>
@@ -2836,7 +2859,7 @@ sub:song.artist || ""};
 const CTL_CMDS = ["queue-add","queue-stream","queue-remove",
   "queue-move","queue-clear","play","pause","toggle","skip",
   "restart","vocal","volume","song-edit","song-lyrics",
-  "song-delete","separate","sep-method","sep-all","auto-sep","seek"];
+  "song-delete","separate","sep-method","sep-all","auto-sep","seek","text-input"];
 function ctlPercent(v, fallback){
   const n = v == null ? fallback : Number(v);
   return stepPercent(isFinite(n) ? n : fallback, 0);
@@ -2880,6 +2903,12 @@ function ctlState(input){
     aiSepAuto:!!x.aiSepAuto,
     vocalPercent:ctlPercent(x.vocalPercent, 100),
     volumePercent:ctlPercent(x.volumePercent, 90),
+    focusedField:(x.focusedField && x.focusedField.id) ? {
+      id:String(x.focusedField.id).slice(0, 80),
+      label:String(x.focusedField.label || "Text").slice(0, 80),
+      value:x.focusedField.password ? ""
+        : String(x.focusedField.value || "").slice(0, 4000),
+      password:!!x.focusedField.password } : null,
     lyrics:{ songId:cur ? cur.id : "",
       lineIndex:cur && Number.isInteger(x.lyricLineIndex)
         ? x.lyricLineIndex : -1,
@@ -2940,6 +2969,9 @@ function ctlCmd(raw){
       out.title = capS(raw.title, 200).trim();
       out.artist = capS(raw.artist, 200).trim();
     }
+  } else if(cmd === "text-input"){
+    out.fieldId = capS(raw.fieldId, 80);
+    out.value = capS(raw.value, 4000);
   } else if(cmd === "seek"){
     const delta = Number(raw.delta);
     if(!isFinite(delta) || delta === 0 ||
@@ -3208,6 +3240,23 @@ function syncCatalogue(){
       aiStems: aiStemsReadyFor(s) }))));
   } catch(e){}
 }
+let lastFocusedFieldId = "";
+function hostFocusedField(){
+  const el = document.activeElement;
+  if(!el || !/INPUT|TEXTAREA/.test(el.tagName) || !el.id) return null;
+  if(/checkbox|radio|file|range/.test(el.type || "")) return null;
+  const labelEl = el.closest("label");
+  const label = el.getAttribute("aria-label") ||
+    (labelEl ? labelEl.textContent.trim().split("\n")[0].trim() : "") ||
+    el.placeholder || el.id;
+  return { id:el.id, label, value:el.value || "",
+    password:el.type === "password" };
+}
+document.addEventListener("focusin", e => {
+  if(window.__ctlJoined) return;
+  if(e.target && /INPUT|TEXTAREA/.test(e.target.tagName))
+    syncCompanion();
+});
 function syncCompanion(){
   if(window.__ctlJoined) return;
   try {
@@ -3225,6 +3274,7 @@ function syncCompanion(){
     const withBadge = x => x
       ? Object.assign({}, x, { aiStems:aiStemsReadyFor(x) }) : x;
     bridge()?.setCtlState?.(JSON.stringify(ctlState({
+      focusedField:hostFocusedField(),
       library:songs.map(withBadge),
       queue:queue.map(id => withBadge(byId(id))),
       current:withBadge(cur),
@@ -7057,6 +7107,7 @@ function updateCtlButtons(){
   $("settingsJoinRoomBtn").style.display = ctl.joined ? "none" : "";
   $("settingsDisconnectBtn").classList.toggle("hidden", !ctl.joined);
   $("disconnectBtn").classList.toggle("hidden", !ctl.joined);
+  $("typeOnTvRow").classList.toggle("hidden", !ctl.joined);
   $("roomInfo").textContent = ctl.joined
     ? "Room " + ctl.code + " · " + ctl.host : $("roomInfo").textContent;
 }
@@ -7095,6 +7146,7 @@ function applyCtlState(){
     refreshSepMethodUi(); }
   aiSepAuto = !!st.aiSepAuto; refreshAiSepToggle();
   if($("controlModal").classList.contains("open")) refreshControl();
+  maybePromptTypeField();
   if(!changed) return;
   /* Don't rebuild under an open editor/modal or while typing:
      data is already swapped, next poll after close re-renders. */
@@ -7215,6 +7267,24 @@ async function joinCtl(){
     $("ctlManualIp").open = true;
   } finally { btn.disabled = false; }
 }
+let promptedFieldId = "";
+function maybePromptTypeField(){
+  if(!ctl.joined || !ctl.state) return;
+  const f = ctl.state.focusedField;
+  if(!f || !f.id){ promptedFieldId = ""; return; }
+  if(f.id === promptedFieldId) return;
+  if(document.querySelector(".modal.open")) return;
+  promptedFieldId = f.id;
+  $("typePromptLabel").textContent = f.label || "Text";
+  $("typePromptText").value = f.password ? "" : (f.value || "");
+  $("typePromptModal").classList.add("open");
+  setTimeout(() => $("typePromptText").focus(), 30);
+}
+function sendTypeOnTv(value, fieldId){
+  sendCtlCmd({ cmd:"text-input", fieldId:fieldId || "",
+    value:String(value || "").slice(0, 4000) });
+  toast("Sent to TV");
+}
 function openControl(){
   if(!ctl.joined) return;
   refreshControl();
@@ -7299,6 +7369,20 @@ $("joinRoomBtn").onclick = openCtl;
 $("settingsJoinRoomBtn").onclick = openCtl;
 $("settingsDisconnectBtn").onclick = leaveRoom;
 $("disconnectBtn").onclick = leaveRoom;
+$("ctlTypeSendBtn").onclick = () => {
+  sendTypeOnTv($("ctlTypeText").value,
+    ctl.state?.focusedField?.id || "");
+  $("ctlTypeText").value = ""; };
+$("settingsTypeSendBtn").onclick = () => {
+  sendTypeOnTv($("settingsTypeText").value,
+    ctl.state?.focusedField?.id || "");
+  $("settingsTypeText").value = ""; };
+$("typePromptCancelBtn").onclick = () =>
+  $("typePromptModal").classList.remove("open");
+$("typePromptSendBtn").onclick = () => {
+  sendTypeOnTv($("typePromptText").value, promptedFieldId);
+  $("typePromptText").value = "";
+  $("typePromptModal").classList.remove("open"); };
 $("ctlCloseBtn").onclick = () =>
   $("controlModal").classList.remove("open");
 $("ctlLeaveBtn").onclick = () => {
@@ -7412,6 +7496,16 @@ function applyCtlCmd(raw){
       aiSepAuto ? "1" : "0"); } catch(e){}
     refreshAiSepToggle();
     if(aiSepAuto) ensureQueueSeparation();
+  } else if(cmd.cmd === "text-input"){
+    const el = cmd.fieldId ? document.getElementById(cmd.fieldId)
+      : document.activeElement;
+    if(el && /INPUT|TEXTAREA/.test(el.tagName)){
+      el.focus();
+      el.value = cmd.value;
+      el.dispatchEvent(new Event("input", { bubbles:true }));
+      el.dispatchEvent(new Event("change", { bubbles:true }));
+      toast("Text received");
+    }
   } else if(cmd.cmd === "seek"){
     seekToTime(currentTimeSec() + cmd.delta);
   } else if(cmd.cmd === "vocal"){
@@ -7432,7 +7526,7 @@ setInterval(pollCtlCmds, 700);
 setInterval(() => { if(!window.__ctlJoined) refreshQr(); }, 5000);
 
 /* ---------- App updates (public GitHub repo, no token) ---------- */
-const APP_VERSION = "1.73", APP_VERSION_CODE = 74;
+const APP_VERSION = "1.74", APP_VERSION_CODE = 75;
 const UPDATE_REPO = "UK-BreadEnjoyer/freya-ktv";
 function cmpVer(a,b){ const pa=String(a).replace(/^v/,"").split(".").map(Number), pb=String(b).replace(/^v/,"").split(".").map(Number);
   for(let i=0;i<Math.max(pa.length,pb.length);i++){ const d=(pa[i]||0)-(pb[i]||0); if(d) return d; } return 0; }
