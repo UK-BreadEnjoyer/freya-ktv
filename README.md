@@ -293,3 +293,17 @@ cards/queue/catalogue/controller state re-rendered).
   pinyin title vs Chinese track name (paomo vs 泡沫) on artist
   alias + close duration. Chosen lyrics rename the song to the
   real track/artist unless manually edited.
+
+## 1.73 — Control tile, Disconnect, code-only join
+- Controller: Player tile spot is a Control tile (same size/
+  position) opening a control window (no video): Restart,
+  Back 10s, Play/Pause, Forward 10s, Next, vocal/volume
+  steppers, Queue, Settings, Leave room. Host Player unchanged.
+- Disconnect button top-right while connected (also Leave room
+  in Control/Settings). No local playback while joined — all
+  playback on host/TV until disconnect.
+- Join: room code only. Remembered host tried first, then LAN
+  UDP discovery (broadcast FREYAKTV-DISCOVER <code> on 8766,
+  host replies only to its own code), manual IP fallback shown
+  only if discovery fails. Host shows IP below room code only
+  until a controller connects, then hides it.

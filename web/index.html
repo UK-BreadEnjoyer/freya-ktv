@@ -534,11 +534,12 @@ body.tv-mode .home-tile small{font-size:.95rem}
 </head>
 <body>
 <header>
-  <h1>FREYA <span>KTV</span> <small style="color:var(--muted);font-size:.95rem">v1.72</small></h1>
+  <h1>FREYA <span>KTV</span> <small style="color:var(--muted);font-size:.95rem">v1.73</small></h1>
   <button class="btn" id="checkUpdateBtn" type="button">Check for updates</button>
   <span id="updateStatus" role="status" style="color:var(--muted)"></span>
   <span id="updateAction"></span>
   <button class="btn" id="joinRoomBtn" type="button">Join room</button>
+  <button class="btn hidden" id="disconnectBtn" type="button" style="margin-left:auto">Disconnect</button>
   <button class="btn" id="returnPlayerBtn" type="button" aria-label="Return to player"></button>
 </header>
 
@@ -829,17 +830,54 @@ body.tv-mode .home-tile small{font-size:.95rem}
   <div class="modal-card">
     <h2 id="joinTitle">Join room</h2>
     <div class="ctl-join">
-      <label>Host IP
-        <input id="ctlHostInput" type="text" inputmode="decimal" autocomplete="off" placeholder="192.168.1.20">
-      </label>
       <label>Room code
         <input id="ctlCodeInput" type="text" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="1234">
       </label>
+      <details id="ctlManualIp">
+        <summary>Host IP</summary>
+        <label>Host IP
+          <input id="ctlHostInput" type="text" inputmode="decimal" autocomplete="off" placeholder="192.168.1.20">
+        </label>
+      </details>
       <div id="ctlJoinStatus" role="status"></div>
     </div>
     <div class="modal-actions">
       <button class="ghost" id="ctlJoinCancelBtn" type="button">Cancel</button>
       <button class="btn big-action" id="ctlJoinBtn" type="button">Join room</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="controlModal" role="dialog" aria-modal="true" aria-labelledby="controlTitle">
+  <div class="modal-card">
+    <h2 id="controlTitle">Control</h2>
+    <div id="controlNow" style="font-weight:800"></div>
+    <div class="ctl-transport">
+      <button class="ghost big-action" id="ctlRestartBtn" type="button">Restart</button>
+      <button class="ghost big-action" id="ctlBack10Btn" type="button">Back 10s</button>
+      <button class="btn big-action" id="ctlPlayPauseBtn" type="button">Play</button>
+      <button class="ghost big-action" id="ctlFwd10Btn" type="button">Forward 10s</button>
+      <button class="ghost big-action" id="ctlSkipBtn" type="button">Next</button>
+    </div>
+    <div class="ctl-steppers">
+      <div class="ctl-stepper" aria-label="Vocal volume">
+        <button class="step-btn" id="ctlVocalDownBtn" type="button" aria-label="Vocal volume down"></button>
+        <div class="step-box"><span id="ctlVocalIcon"></span><span class="step-val" id="ctlVocalVal">100%</span></div>
+        <button class="step-btn" id="ctlVocalUpBtn" type="button" aria-label="Vocal volume up"></button>
+        <span class="step-label">Vocal volume</span>
+      </div>
+      <div class="ctl-stepper" aria-label="Volume">
+        <button class="step-btn" id="ctlVolumeDownBtn" type="button" aria-label="Volume down"></button>
+        <div class="step-box"><span id="ctlVolumeIcon"></span><span class="step-val" id="ctlVolumeVal">90%</span></div>
+        <button class="step-btn" id="ctlVolumeUpBtn" type="button" aria-label="Volume up"></button>
+        <span class="step-label">Volume</span>
+      </div>
+    </div>
+    <div class="modal-actions" style="justify-content:flex-start">
+      <button class="ghost big-action" id="ctlQueueBtn" type="button">Queue</button>
+      <button class="ghost big-action" id="ctlSettingsBtn" type="button">Settings</button>
+      <button class="ghost big-action" id="ctlLeaveBtn" type="button" style="color:var(--danger)">Leave room</button>
+      <button class="btn big-action" id="ctlCloseBtn" type="button">Close</button>
     </div>
   </div>
 </div>
@@ -2798,7 +2836,7 @@ sub:song.artist || ""};
 const CTL_CMDS = ["queue-add","queue-stream","queue-remove",
   "queue-move","queue-clear","play","pause","toggle","skip",
   "restart","vocal","volume","song-edit","song-lyrics",
-  "song-delete","separate","sep-method","sep-all","auto-sep"];
+  "song-delete","separate","sep-method","sep-all","auto-sep","seek"];
 function ctlPercent(v, fallback){
   const n = v == null ? fallback : Number(v);
   return stepPercent(isFinite(n) ? n : fallback, 0);
@@ -2902,6 +2940,11 @@ function ctlCmd(raw){
       out.title = capS(raw.title, 200).trim();
       out.artist = capS(raw.artist, 200).trim();
     }
+  } else if(cmd === "seek"){
+    const delta = Number(raw.delta);
+    if(!isFinite(delta) || delta === 0 ||
+       Math.abs(delta) > 3600) return null;
+    out.delta = delta;
   } else if(cmd === "sep-method"){
     if(!["centre","dsp","ai"].includes(raw.method)) return null;
     out.method = raw.method;
@@ -3201,7 +3244,10 @@ function refreshQr(){
   $("qrBox").style.display = (qrVisible && currentId) ? "" : "none";
   let host = "";
   try { host = new URL(url).hostname; } catch(e){}
-  const room = code ? "Room " + code + (host ? " \u00b7 " + host : "") : "";
+  let ctlConnected = false;
+  try { ctlConnected = !!bridge()?.controllerConnected?.(); } catch(e){}
+  const room = code ? "Room " + code +
+    (!ctlConnected && host ? " \u00b7 " + host : "") : "";
   if($("roomInfo")) $("roomInfo").textContent = room;
   if($("playerRoomCode")) $("playerRoomCode").textContent = room;
 }
@@ -3926,8 +3972,10 @@ function renderHome(){
     const icon = ICONS[tileIcon(t.tab)];
 const joined = !!window.__ctlJoined && t.tab === "player";
 const plan = t.tab === "player" && !joined? playerTilePlan(byId(currentId)): null;
-const label = joined? "Leave room": plan && currentId? plan.label: t.label;
-const sub = joined? "": plan && currentId? plan.sub: homeTileCount(t.tab);
+const label = joined? "Control": plan && currentId? plan.label: t.label;
+const sub = joined? (byId(currentId)
+  ? byId(currentId).title : ""):
+  plan && currentId? plan.sub: homeTileCount(t.tab);
 const bg = plan && plan.image
 ? "background-image:linear-gradient(180deg,rgba(0,0,0,.05),rgba(0,0,0,.72)),url('" + esc(plan.image) + "')": "";
 return '<button type="button" class="home-tile tile-' +
@@ -3941,7 +3989,7 @@ tileTheme(t.tab, i) + (t.wide? " wide": "") +
   }).join("");
   for(const b of grid.querySelectorAll("[data-home-tab]"))
     b.onclick = () => b.dataset.homeTab === "player"
-      ? (window.__ctlJoined ? leaveRoom() : openPlayer())
+      ? (window.__ctlJoined ? openControl() : openPlayer())
       : openTab(b.dataset.homeTab);
   updateReturnButtons();
 }
@@ -4109,6 +4157,8 @@ setIcon($("queueVolumeDownBtn"),"minus"); setIcon($("queueVolumeUpBtn"),"plus");
 $("queueVocalIcon").innerHTML = ICONS.vocalOn;
 $("queueVolumeIcon").innerHTML = ICONS.headphones;
 function refreshQueueTransport(){
+  if(typeof ctl !== "undefined" && ctl.joined &&
+     $("controlModal")?.classList.contains("open")) refreshControl();
   const b = $("queuePlayPauseBtn"); if(!b) return;
   const playing = window.__ctlJoined
     ? !!(ctl.state && ctl.state.playing) : isPlayingNow();
@@ -7006,6 +7056,7 @@ function updateCtlButtons(){
   $("settingsJoinRoomBtn").textContent = "Join room";
   $("settingsJoinRoomBtn").style.display = ctl.joined ? "none" : "";
   $("settingsDisconnectBtn").classList.toggle("hidden", !ctl.joined);
+  $("disconnectBtn").classList.toggle("hidden", !ctl.joined);
   $("roomInfo").textContent = ctl.joined
     ? "Room " + ctl.code + " · " + ctl.host : $("roomInfo").textContent;
 }
@@ -7013,9 +7064,9 @@ function openCtl(){
   if(ctl.joined) return;
   if(!$("ctlHostInput").value) $("ctlHostInput").value = ctl.host;
   if(!$("ctlCodeInput").value) $("ctlCodeInput").value = ctl.code;
+  $("ctlManualIp").open = false;
   $("joinModal").classList.add("open");
-  setTimeout(() => (ctl.host ? $("ctlCodeInput")
-    : $("ctlHostInput")).focus(), 30);
+  setTimeout(() => $("ctlCodeInput").focus(), 30);
 }
 function closeJoinModal(){ $("joinModal").classList.remove("open"); }
 function ctlMetaToSong(m){
@@ -7043,6 +7094,7 @@ function applyCtlState(){
   if(st.sepMethod){ sepMethod = sepMethodChoice(st.sepMethod);
     refreshSepMethodUi(); }
   aiSepAuto = !!st.aiSepAuto; refreshAiSepToggle();
+  if($("controlModal").classList.contains("open")) refreshControl();
   if(!changed) return;
   /* Don't rebuild under an open editor/modal or while typing:
      data is already swapped, next poll after close re-renders. */
@@ -7077,30 +7129,75 @@ function leaveRoom(){
   const first = $("homeGrid").querySelector("[data-home-tab]");
   if(first) setTimeout(() => first.focus(), 30);
 }
+async function tryJoinHost(addr, code){
+  const r = await ctlFetchJson(addr.base +
+    "/ctl/state?code=" + encodeURIComponent(code), null, 3500);
+  if(!r.ok || !r.data || !Array.isArray(r.data.library))
+    return null;
+  return r.data;
+}
+function discoverHosts(code){
+  return new Promise(resolve => {
+    if(!bridge()?.discoverHost){ resolve([]); return; }
+    window.__ktvDiscovered = json => {
+      try { resolve(JSON.parse(json || "[]")); }
+      catch(e){ resolve([]); }
+    };
+    try { bridge().discoverHost(code); }
+    catch(e){ resolve([]); return; }
+    setTimeout(() => resolve([]), 3500);
+  });
+}
 async function joinCtl(){
   const code = $("ctlCodeInput").value.trim();
-  const addr = ctlHostAddress($("ctlHostInput").value, ctl.host);
   const status = $("ctlJoinStatus");
   if(!/^\d{4}$/.test(code)){
     status.textContent = "Enter the 4-digit room code"; return;
   }
-  if(!addr){
-    status.textContent = "Enter the host IP address"; return;
-  }
   const btn = $("ctlJoinBtn");
-  btn.disabled = true; status.textContent = "Joining...";
+  btn.disabled = true; status.textContent = "Finding host...";
   try {
-    const r = await ctlFetchJson(addr.base +
-      "/ctl/state?code=" + encodeURIComponent(code));
-    if(!r.ok){ status.textContent = ctlJoinError(r.status); return; }
-    if(!r.data || !Array.isArray(r.data.library)){
-      status.textContent = ctlJoinError(404); return;
+    /* 1) Remembered host, 2) LAN discovery by room code,
+       3) manual IP fallback only if discovery fails. */
+    const candidates = [];
+    const seen = new Set();
+    const addCand = host => {
+      const addr = ctlHostAddress(host, "");
+      if(addr && !seen.has(addr.base)){
+        seen.add(addr.base); candidates.push(addr); }
+    };
+    if(ctl.host) addCand(ctl.host);
+    let state = null, addr = null;
+    for(const cand of candidates){
+      state = await tryJoinHost(cand, code).catch(() => null);
+      if(state){ addr = cand; break; }
+    }
+    if(!state){
+      const found = await discoverHosts(code);
+      for(const f of found) addCand(f.host || f.ip || "");
+      for(const cand of candidates){
+        state = await tryJoinHost(cand, code).catch(() => null);
+        if(state){ addr = cand; break; }
+      }
+    }
+    if(!state && $("ctlHostInput").value.trim()){
+      const manual = ctlHostAddress($("ctlHostInput").value, "");
+      if(manual){
+        state = await tryJoinHost(manual, code).catch(() => null);
+        if(state) addr = manual;
+      }
+    }
+    if(!state || !addr){
+      status.textContent = "Host not found. Check the room code, " +
+        "or enter the host IP below.";
+      $("ctlManualIp").open = true;
+      return;
     }
     ctl.stash = { songs, queue, currentId, vocalPercent,
       volumePercent, sepMethod, aiSepAuto };
     ctl.joined = true; ctl.base = addr.base;
     ctl.host = addr.host + (addr.port === 8765 ? "" : ":" + addr.port);
-    ctl.code = code; ctl.state = r.data; ctl.stateAt = Date.now();
+    ctl.code = code; ctl.state = state; ctl.stateAt = Date.now();
     ctl.failCount = 0; ctl.sig = "";
     try { localStorage.setItem("ktv-ctl-last",
       JSON.stringify({ host:ctl.host, code })); } catch(e){}
@@ -7115,7 +7212,27 @@ async function joinCtl(){
     toast("Joined room " + code);
   } catch(e){
     status.textContent = ctlJoinError(0);
+    $("ctlManualIp").open = true;
   } finally { btn.disabled = false; }
+}
+function openControl(){
+  if(!ctl.joined) return;
+  refreshControl();
+  $("controlModal").classList.add("open");
+  setTimeout(() => $("ctlPlayPauseBtn").focus(), 30);
+}
+function refreshControl(){
+  const now = byId(currentId);
+  $("controlNow").textContent = now
+    ? now.title + (now.artist ? " · " + now.artist : "")
+    : "Nothing playing";
+  $("ctlPlayPauseBtn").textContent =
+    (ctl.state && ctl.state.playing) ? "Pause" : "Play";
+  $("ctlVocalVal").textContent = vocalPercent + "%";
+  $("ctlVolumeVal").textContent = volumePercent + "%";
+  $("ctlVocalIcon").innerHTML =
+    vocalPercent > 0 ? ICONS.vocalOn : ICONS.vocal;
+  $("ctlVolumeIcon").innerHTML = ICONS.headphones;
 }
 async function pollCtlState(){
   if(!ctl.joined) return;
@@ -7181,6 +7298,26 @@ async function uploadCtlFiles(files){
 $("joinRoomBtn").onclick = openCtl;
 $("settingsJoinRoomBtn").onclick = openCtl;
 $("settingsDisconnectBtn").onclick = leaveRoom;
+$("disconnectBtn").onclick = leaveRoom;
+$("ctlCloseBtn").onclick = () =>
+  $("controlModal").classList.remove("open");
+$("ctlLeaveBtn").onclick = () => {
+  $("controlModal").classList.remove("open"); leaveRoom(); };
+$("ctlQueueBtn").onclick = () => {
+  $("controlModal").classList.remove("open"); openTab("queue"); };
+$("ctlSettingsBtn").onclick = () => {
+  $("controlModal").classList.remove("open"); openTab("settings"); };
+$("ctlRestartBtn").onclick = () => sendCtlCmd({ cmd:"restart" });
+$("ctlBack10Btn").onclick = () => sendCtlCmd({ cmd:"seek", delta:-10 });
+$("ctlFwd10Btn").onclick = () => sendCtlCmd({ cmd:"seek", delta:10 });
+$("ctlPlayPauseBtn").onclick = () => sendCtlCmd({ cmd:"toggle" });
+$("ctlSkipBtn").onclick = () => sendCtlCmd({ cmd:"skip" });
+$("ctlVocalDownBtn").onclick = () => queuePercent("vocal", -5);
+$("ctlVocalUpBtn").onclick = () => queuePercent("vocal", 5);
+$("ctlVolumeDownBtn").onclick = () => queuePercent("volume", -5);
+$("ctlVolumeUpBtn").onclick = () => queuePercent("volume", 5);
+setIcon($("ctlVocalDownBtn"),"minus"); setIcon($("ctlVocalUpBtn"),"plus");
+setIcon($("ctlVolumeDownBtn"),"minus"); setIcon($("ctlVolumeUpBtn"),"plus");
 $("ctlJoinCancelBtn").onclick = closeJoinModal;
 $("ctlJoinBtn").onclick = joinCtl;
 for(const id of ["ctlHostInput","ctlCodeInput"])
@@ -7275,6 +7412,8 @@ function applyCtlCmd(raw){
       aiSepAuto ? "1" : "0"); } catch(e){}
     refreshAiSepToggle();
     if(aiSepAuto) ensureQueueSeparation();
+  } else if(cmd.cmd === "seek"){
+    seekToTime(currentTimeSec() + cmd.delta);
   } else if(cmd.cmd === "vocal"){
     setVocalPercent(cmd.percent);
   } else if(cmd.cmd === "volume"){
@@ -7290,9 +7429,10 @@ function pollCtlCmds(){
   for(const c of cmds) applyCtlCmd(c);
 }
 setInterval(pollCtlCmds, 700);
+setInterval(() => { if(!window.__ctlJoined) refreshQr(); }, 5000);
 
 /* ---------- App updates (public GitHub repo, no token) ---------- */
-const APP_VERSION = "1.72", APP_VERSION_CODE = 73;
+const APP_VERSION = "1.73", APP_VERSION_CODE = 74;
 const UPDATE_REPO = "UK-BreadEnjoyer/freya-ktv";
 function cmpVer(a,b){ const pa=String(a).replace(/^v/,"").split(".").map(Number), pb=String(b).replace(/^v/,"").split(".").map(Number);
   for(let i=0;i<Math.max(pa.length,pb.length);i++){ const d=(pa[i]||0)-(pb[i]||0); if(d) return d; } return 0; }

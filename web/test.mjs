@@ -183,7 +183,7 @@ assert.ok(html.includes("https://api.piped.private.coffee"),
           "proven search instance present"); n++;
 assert.ok(html.includes('"https://com.cameron.ktvhost"'),
           "embed loads from app-ID origin"); n++;
-assert.ok(html.includes('APP_VERSION = "1.72"'), "version label current"); n++;
+assert.ok(html.includes('APP_VERSION = "1.73"'), "version label current"); n++;
 const embedPage = readFileSync(join(here, "yt-embed.html"), "utf8");
 assert.ok(embedPage.includes('APP_ORIGIN'), "embed sets origin identity"); n++;
 assert.ok(!/attempt === 2[\\s\\S]{0,80}plainFallback/.test(embedPage),
@@ -917,11 +917,11 @@ eq(ARTIST_LANG_CHIPS, ["All","CN","HK","KR","JP","EN","Other"]);
             html.includes("runYtSearch(q)"), "live search as typing"); n++;
 }
 // Version strings
-assert.ok(html.includes("v1.72") && html.includes('APP_VERSION = "1.72"') &&
-          html.includes("APP_VERSION_CODE = 73"), "1.72 version strings"); n++;
+assert.ok(html.includes("v1.73") && html.includes('APP_VERSION = "1.73"') &&
+          html.includes("APP_VERSION_CODE = 74"), "1.73 version strings"); n++;
 const gradle152 = readFileSync(join(here, "../android/app/build.gradle"), "utf8");
-assert.ok(gradle152.includes("versionCode 73") &&
-          gradle152.includes('versionName "1.72"'), "gradle 1.72 vc73"); n++;
+assert.ok(gradle152.includes("versionCode 74") &&
+          gradle152.includes('versionName "1.73"'), "gradle 1.73 vc74"); n++;
 console.log("1.53 batch: " + n + " assertions total");
 
 // 1.53 centre cut: p=1 identity, p=0 side only, routing modes.
@@ -1765,8 +1765,8 @@ console.log("stem badge tests ok, " + n + " assertions total");
             html.includes("openPlayer blocked") ||
             html.includes('joined? "Leave room"'),
             "Player tile Leave room, no accidental host"); n++;
-  assert.ok(html.includes('joined? "Leave room"'),
-            "home Player tile becomes Leave room"); n++;
+  assert.ok(html.includes('joined? "Control"'),
+            "home Player tile becomes Control"); n++;
   eq(ctlCmd({cmd:"song-edit", songId:"a", title:" 新歌 ",
      artist:"歌手", language:"Cantonese",
      pairedYtId:"abcdefghijk", trimStart:5, trimEnd:200}),
@@ -1893,3 +1893,40 @@ console.log("1.72 controller/TV/versions tests ok, " + n + " assertions total");
             "free-text lyrics fallback wired"); n++;
 }
 console.log("1.72 naming tests ok, " + n + " assertions total");
+
+// 1.73 Control tile, Disconnect top-right, code-only discovery.
+{
+  eq(ctlCmd({cmd:"seek", delta:-10}), {cmd:"seek", delta:-10});
+  eq(ctlCmd({cmd:"seek", delta:0}), null);
+  eq(ctlCmd({cmd:"seek", delta:9999}), null);
+  for(const id of ["disconnectBtn","controlModal","ctlPlayPauseBtn",
+      "ctlBack10Btn","ctlFwd10Btn","ctlRestartBtn","ctlSkipBtn",
+      "ctlQueueBtn","ctlSettingsBtn","ctlLeaveBtn","ctlManualIp"])
+    assert.ok(html.includes('id="' + id + '"'), "control " + id), n++;
+  assert.ok(html.includes('joined? "Control"') &&
+            html.includes("openControl()") &&
+            !html.includes('joined? "Leave room"'),
+            "Control tile same spot as Player"); n++;
+  assert.ok(html.includes('$("disconnectBtn").onclick = leaveRoom'),
+            "Disconnect top-right leaves room"); n++;
+  assert.ok(html.includes("discoverHosts(code)") &&
+            html.includes("Finding host...") &&
+            html.includes('$("ctlManualIp").open = true'),
+            "code-only join, manual IP fallback"); n++;
+  assert.ok(html.includes("controllerConnected") &&
+            html.includes("!ctlConnected && host"),
+            "host IP hidden once controller connected"); n++;
+  const mainJava = readFileSync(join(here,
+    "../android/app/src/main/java/com/cameron/ktvhost/MainActivity.java"),
+    "utf8");
+  for(const frag of ["DISCOVERY_PORT = 8766",
+      "FREYAKTV-DISCOVER", "FREYAKTV-HOST",
+      "startDiscoveryResponder", "discoverHost",
+      "controllerConnected", "lastCtlSeenMs", '"seek"'])
+    assert.ok(mainJava.includes(frag), "native " + frag), n++;
+  const manifest = readFileSync(join(here,
+    "../android/app/src/main/AndroidManifest.xml"), "utf8");
+  assert.ok(manifest.includes("CHANGE_WIFI_MULTICAST_STATE"),
+            "multicast permission for discovery"); n++;
+}
+console.log("1.73 control/discovery tests ok, " + n + " assertions total");
