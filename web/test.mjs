@@ -183,7 +183,7 @@ assert.ok(html.includes("https://api.piped.private.coffee"),
           "proven search instance present"); n++;
 assert.ok(html.includes('"https://com.cameron.ktvhost"'),
           "embed loads from app-ID origin"); n++;
-assert.ok(html.includes('APP_VERSION = "1.64"'), "version label current"); n++;
+assert.ok(html.includes('APP_VERSION = "1.65"'), "version label current"); n++;
 const embedPage = readFileSync(join(here, "yt-embed.html"), "utf8");
 assert.ok(embedPage.includes('APP_ORIGIN'), "embed sets origin identity"); n++;
 assert.ok(!/attempt === 2[\\s\\S]{0,80}plainFallback/.test(embedPage),
@@ -926,11 +926,11 @@ eq(ARTIST_LANG_CHIPS, ["All","CN","HK","KR","JP","EN","Other"]);
             html.includes("runYtSearch(q)"), "live search as typing"); n++;
 }
 // Version strings
-assert.ok(html.includes("v1.64") && html.includes('APP_VERSION = "1.64"') &&
-          html.includes("APP_VERSION_CODE = 65"), "1.64 version strings"); n++;
+assert.ok(html.includes("v1.65") && html.includes('APP_VERSION = "1.65"') &&
+          html.includes("APP_VERSION_CODE = 66"), "1.65 version strings"); n++;
 const gradle152 = readFileSync(join(here, "../android/app/build.gradle"), "utf8");
-assert.ok(gradle152.includes("versionCode 65") &&
-          gradle152.includes('versionName "1.64"'), "gradle 1.64 vc65"); n++;
+assert.ok(gradle152.includes("versionCode 66") &&
+          gradle152.includes('versionName "1.65"'), "gradle 1.65 vc66"); n++;
 console.log("1.53 batch: " + n + " assertions total");
 
 // 1.53 centre cut: p=1 identity, p=0 side only, routing modes.
@@ -1368,3 +1368,18 @@ console.log("1.63 tests ok, " + n + " assertions total");
             "fixed bar not excluded by offsetParent"); n++;
 }
 console.log("1.64 tests ok, " + n + " assertions total");
+
+// 1.65: streamed captions always off, own lyrics unaffected.
+{
+  const embed = readFileSync(join(here, "yt-embed.html"), "utf8");
+  assert.ok(embed.includes("cc_load_policy: 0"), "YT cc_load_policy=0"); n++;
+  assert.ok(embed.includes("&cc_load_policy=0&"), "fallback cc_load_policy=0"); n++;
+  assert.ok(embed.includes('unloadModule("captions")'), "captions module unloaded"); n++;
+  assert.ok(embed.includes("onApiChange") && embed.includes("e.data === 1"),
+            "captions re-asserted on api change + play"); n++;
+  assert.ok(!embed.includes("cc_load_policy: 1") &&
+            !embed.includes("cc_load_policy=1"), "captions never on"); n++;
+  assert.ok(html.includes("&danmaku=0&subtitle=0"), "Bilibili subtitles off"); n++;
+  assert.ok(html.includes('id="lineLeft"'), "own lyrics intact"); n++;
+}
+console.log("1.65 tests ok, " + n + " assertions total");

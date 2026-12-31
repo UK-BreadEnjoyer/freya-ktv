@@ -492,7 +492,7 @@ body.tv-mode .home-tile .tile-label{font-size:2.3rem}
 </head>
 <body>
 <header>
-  <h1>FREYA <span>KTV</span> <small style="color:var(--muted);font-size:.95rem">v1.64</small></h1>
+  <h1>FREYA <span>KTV</span> <small style="color:var(--muted);font-size:.95rem">v1.65</small></h1>
   <button class="btn" id="checkUpdateBtn" type="button">Check for updates</button>
   <span id="updateStatus" role="status" style="color:var(--muted)"></span>
   <span id="updateAction"></span>
@@ -2300,7 +2300,7 @@ function parseBilibiliId(input){
 }
 function bilibiliEmbedUrl(bvid, startSec, muted, autoplay){
   return "https://player.bilibili.com/player.html?bvid=" +
-    encodeURIComponent(bvid) + "&page=1&high_quality=1&danmaku=0" +
+    encodeURIComponent(bvid) + "&page=1&high_quality=1&danmaku=0&subtitle=0" +
     "&autoplay=" + (autoplay === false ? "0" : "1") +
     (muted ? "&muted=1" : "") +
     (startSec > 0 ? "&t=" + Math.floor(startSec) : "");
@@ -6082,7 +6082,7 @@ window.addEventListener("message", e => {
 
 
 /* ---------- App updates (public GitHub repo, no token) ---------- */
-const APP_VERSION = "1.64", APP_VERSION_CODE = 65;
+const APP_VERSION = "1.65", APP_VERSION_CODE = 66;
 const UPDATE_REPO = "UK-BreadEnjoyer/freya-ktv";
 function cmpVer(a,b){ const pa=String(a).replace(/^v/,"").split(".").map(Number), pb=String(b).replace(/^v/,"").split(".").map(Number);
   for(let i=0;i<Math.max(pa.length,pb.length);i++){ const d=(pa[i]||0)-(pb[i]||0); if(d) return d; } return 0; }
