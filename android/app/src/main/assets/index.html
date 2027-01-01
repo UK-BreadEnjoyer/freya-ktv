@@ -222,7 +222,8 @@ details.import-options summary{color:var(--muted);cursor:pointer;padding:6px 0}
 .ktv-line .w .base::after{content:attr(data-t);position:absolute;left:0;top:0;width:calc(var(--p,0)*100%);overflow:hidden;white-space:nowrap;color:var(--orange2);-webkit-text-fill-color:var(--orange2);text-shadow:0 2px 3px #000,0 0 14px rgba(0,0,0,.9)}
 .ktv-line .w ruby rt{color:#ffd9a8;-webkit-text-fill-color:#ffd9a8;opacity:calc(.88 + .12*var(--p,0))}
 .ktv-line.next .w,.ktv-line.countdown .w{--p:0}
-.ktv-line.prev .w{--p:1}
+.ktv-line.prev .w,.ktv-line.prevhold .w{--p:1}
+.ktv-line.prevhold{color:#fff;opacity:.9}
 /* Intro countdown cue line sweeping toward the lyric */
 /* Countdown cue (1.58, Cameron: move timer more into the middle
    of the page): fixed at screen-centre height, clear of the
@@ -570,28 +571,126 @@ body.tv-mode #controls .icon-btn{min-width:clamp(52px,4.6vw,76px);min-height:cla
 .ctl-inline{position:relative;z-index:2;display:flex;flex-direction:column;gap:clamp(6px,1.1vh,12px);height:100%;justify-content:center}
 .ctl-inline-title{font-weight:900;font-size:clamp(1rem,1.6vw,1.4rem);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 2px 8px rgba(0,0,0,.5)}
 .ctl-inline-title small{font-size:.82em;opacity:.9}
+.ctl-row.wide-first .ctl-btn:nth-child(3){flex-grow:1.6}
+.ctl-row.tap .ctl-btn[data-ctl-act="tap-line"]{background:#fff;color:#140a00;border-color:#fff}
+.ctl-row.tap .ctl-btn[data-ctl-act="tap-line"] svg{stroke:#140a00}
+.ctl-inline{--ctl-gap:clamp(8px,1.2vh,14px)}
 .ctl-row{display:flex;gap:clamp(6px,.8vw,12px);align-items:stretch}
-.ctl-btn{flex:1;min-height:clamp(42px,6vh,56px);border-radius:14px;border:2px solid rgba(255,255,255,.55);
+.ctl-btn{flex:1 1 0;min-width:0;min-height:clamp(42px,6vh,56px);border-radius:14px;border:2px solid rgba(255,255,255,.55);
   background:rgba(0,0,0,.42);color:#fff;font-weight:900;font-size:clamp(.85rem,1.25vw,1.1rem);
   display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:6px 8px;white-space:nowrap}
 .ctl-btn svg{width:22px;height:22px;fill:none;stroke:#fff;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .ctl-btn.active{background:#fff;color:#140a00}
 .ctl-btn.active svg{stroke:#140a00}
-.ctl-step{flex:1;display:flex;gap:6px;align-items:stretch}
+.ctl-step{flex:1 1 0;min-width:0;display:flex;gap:6px;align-items:stretch}
 .ctl-step .ctl-btn{flex:0 0 clamp(38px,4vw,52px);padding:6px 0}
-.ctl-pct{flex:1;min-height:clamp(42px,6vh,56px);border-radius:14px;border:2px solid #fff;
+.ctl-pct{flex:1 1 0;min-width:0;min-height:clamp(42px,6vh,56px);border-radius:14px;border:2px solid #fff;
   background:rgba(255,255,255,.92);color:#140a00;font-weight:900;font-size:clamp(.95rem,1.4vw,1.2rem);
   display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:6px}
 .ctl-pct svg{width:20px;height:20px;fill:none;stroke:#140a00;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .ctl-pct.off{background:rgba(0,0,0,.45);color:#fff}
 .ctl-pct.off svg{stroke:#fff}
-.ctl-sync-val{flex:1;display:inline-flex;align-items:center;justify-content:center;font-weight:900;
+.ctl-sync-val{flex:1 1 0;min-width:0;display:inline-flex;align-items:center;justify-content:center;font-weight:900;
   font-size:clamp(.9rem,1.3vw,1.1rem);background:rgba(0,0,0,.42);border-radius:14px;
   border:2px solid rgba(255,255,255,.35);min-height:clamp(42px,6vh,56px);white-space:nowrap;padding:6px}
 .step-box{cursor:pointer}
 button.step-box{font:inherit}
 #kbHideBtn{margin-left:auto}
 .kb-hidden #initialsBox{display:none}
+
+/* 1.76-ytdl fit: smaller lyric text, a compact QR, and the lyric box + countdown
+   bar kept clear of the QR / now-playing corner on short (TV) screens. */
+:root{--lb-bottom:clamp(110px,14vh,160px);--lb-h:clamp(170px,36vh,300px)}
+#lyricsBox{bottom:var(--lb-bottom);height:var(--lb-h)}
+.ktv-line{font-size:clamp(1.3rem,min(3.4vw,6.2vh),2.9rem)}
+#qrBox{padding:8px;max-width:none}
+#qrBox img{width:clamp(80px,15vh,130px);height:clamp(80px,15vh,130px)}
+#qrBox .qr-code{font-size:clamp(1rem,2.6vh,1.5rem);margin-top:4px}
+#cueBar{top:calc(100vh - var(--lb-bottom) - var(--lb-h) - 12px);transform:translateX(-50%);font-size:clamp(1.3rem,min(3.4vw,6.2vh),2.9rem)}
+
+/* TV: settings are grouped into clear cards with big, obvious targets. */
+.settings-group{background:rgba(255,255,255,.045);border-radius:20px;padding:18px 22px;margin-bottom:18px}
+.settings-group .toolbar{gap:12px;flex-wrap:wrap}
+.settings-group .big-action{min-height:56px;font-size:1.08rem}
+.settings-group label:has(input[type=checkbox]){display:inline-flex;flex-direction:row;align-items:center;gap:14px;
+  font-size:1.1rem;padding:12px 18px;border-radius:14px;background:rgba(255,255,255,.08);cursor:pointer}
+.settings-group input[type=checkbox]{width:26px;height:26px;accent-color:var(--orange)}
+.settings-group label:has(input:focus-visible){box-shadow:0 0 0 3px #fff,0 0 0 6px rgba(255,122,0,.85);transform:scale(1.03)}
+.settings-group .sep-method-btn.active,.settings-group .sep-method-btn[aria-pressed="true"]{background:var(--orange);color:#140a00}
+.side-panel .row{margin-bottom:14px}
+.side-panel button,.side-panel .icon-btn{min-height:48px}
+
+#player{overflow:clip}
+/* ===== 1.77 list layout: every menu except Home is a vertical, file-style list
+   (Up/Down only, no sideways moves), with big rows and big cards. ===== */
+#tabBody{max-width:1180px;margin:0 auto;width:100%}
+#tabBody .toolbar,.side-panel .toolbar,.modal-actions,.list-menu{display:flex;flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:12px;justify-content:flex-start}
+#tabBody .toolbar > *,.side-panel .toolbar > *,.modal-actions > *,.list-menu > *{width:100%;max-width:none;min-width:0;flex:none}
+#tabBody button,#tabBody .btn,#tabBody .ghost,.modal-card button,.side-panel button.btn,.side-panel button.ghost{min-height:64px;font-size:1.2rem;text-align:left;justify-content:flex-start;padding:14px 22px;border-radius:16px}
+#tabBody label,.modal-card label,.side-panel label{display:flex;flex-direction:column;gap:6px;font-size:1.1rem;font-weight:800}
+#tabBody input:not([type=checkbox]):not([type=radio]),#tabBody select,#tabBody textarea,.modal-card input:not([type=checkbox]),.modal-card select{min-height:60px;font-size:1.2rem;padding:12px 16px;width:100%}
+#tabBody .settings-group label:has(input[type=checkbox]),#tabBody label:has(input[type=checkbox]){flex-direction:row;min-height:64px;align-items:center;width:100%}
+.settings-group{padding:20px 24px}
+.settings-group h3,#searchPanel h3,#tabBody h3{font-size:1.15rem}
+/* chips become stacked rows */
+.lang-chips,.sort-chips{flex-direction:column;flex-wrap:nowrap;gap:10px}
+.lang-chip,.sort-chip{width:100%;min-height:58px;text-align:left;border-radius:16px;font-size:1.2rem;padding:14px 22px}
+.kb-row{flex-wrap:wrap}
+/* cards: one big card per row */
+#songList,#ytResults,body.tv-mode #songList{grid-template-columns:1fr;gap:18px}
+.song-card{min-height:230px;border-radius:26px}
+.song-card h3{font-size:1.6rem}
+.song-card .artist{font-size:1.2rem}
+#artistGrid{display:flex;flex-direction:column;gap:16px;grid-auto-rows:auto}
+#artistGrid .artist-tile{flex-direction:row;align-items:center;justify-content:flex-start;gap:22px;min-height:150px;padding:16px 24px;text-align:left;border-radius:26px}
+#artistGrid .artist-pic{flex:none;width:118px;height:118px;border-radius:50%;background:rgba(0,0,0,.28) center/cover no-repeat;border:3px solid rgba(255,255,255,.85);display:flex;align-items:center;justify-content:center;box-shadow:0 8px 22px rgba(0,0,0,.45)}
+#artistGrid .artist-pic svg{width:56px;height:56px;fill:none;stroke:#fff;stroke-width:1.7}
+#artistGrid .artist-text{display:flex;flex-direction:column;gap:6px;min-width:0}
+#artistGrid .tile-label{font-size:1.8rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#artistGrid small{font-size:1.1rem}
+.queue-item{padding:18px 12px;min-height:84px}
+.queue-item b{font-size:1.25rem}
+/* search: keyboard button inside the bar, keyboard hidden by default */
+.search-wrap{display:flex;align-items:center}
+.search-wrap #search{padding-right:84px}
+.kb-toggle{position:absolute;z-index:3;right:8px;top:50%;transform:translateY(-50%);min-height:0 !important;width:64px;height:56px;padding:0 !important;display:flex;align-items:center;justify-content:center !important;border-radius:14px !important;border:2px solid var(--line);background:rgba(255,255,255,.08);color:#fff}
+.kb-toggle[aria-expanded="true"]{background:var(--orange);color:#140a00}
+.kb-toggle:focus-visible{box-shadow:0 0 0 4px #fff,0 0 0 8px var(--orange);outline:none}
+#kbHideBtn{margin:0 0 10px;width:auto}
+.kb-key{min-height:60px !important;min-width:60px;text-align:center !important;justify-content:center !important;padding:10px 14px !important}
+.kb-chip{min-height:56px !important;text-align:center !important}
+#kbKeys .kb-row,#kbLangRow,#kbModeRow{display:flex;flex-wrap:wrap;gap:8px}
+/* search order: Library first until a search is made, then YouTube directly under the bar */
+#searchPanel.open{display:flex;flex-direction:column}
+#searchPanel .search-wrap{order:0}
+#searchPanel #initialsBox{order:1}
+#searchPanel #libSection{order:2}
+#searchPanel #ytSection{order:3}
+#searchPanel.searched #ytSection{order:2}
+#searchPanel.searched #libSection{order:3}
+#searchPanel:not(.searched) #ytSection{display:none}
+.side-panel .row{display:flex;flex-direction:column;gap:10px}
+/* dropdown filters + song grid (2-3 across, Left/Right to move between songs) */
+.pick-label{display:flex;flex-direction:column;gap:6px;font-size:1.1rem;font-weight:800;margin-bottom:14px}
+.pick-label select{min-height:62px;font-size:1.25rem;padding:12px 16px;width:100%}
+#tabBody .lang-chips,#tabBody .sort-chips{display:block}
+.library-tools{display:block}
+#songList,#ytResults,body.tv-mode #songList{grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+@media(max-width:900px){#songList,#ytResults,body.tv-mode #songList{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){#songList,#ytResults,body.tv-mode #songList{grid-template-columns:1fr}}
+#filterRow{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:end}
+#filterRow .lang-chips,#filterRow .sort-chips{margin:0}
+#filterRow .pick-label{margin-bottom:14px}
+#artistGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+#artistGrid .artist-tile{flex-direction:column;justify-content:center;align-items:center;text-align:center;min-height:270px;padding:22px 16px;gap:14px}
+#artistGrid .artist-pic{width:150px;height:150px}
+#artistGrid .artist-text{align-items:center}
+#artistGrid .tile-label{max-width:100%;font-size:1.5rem}
+@media(max-width:900px){#artistGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){#artistGrid{grid-template-columns:1fr}#filterRow{grid-template-columns:1fr}}
+.song-card{min-height:210px}
+.song-card h3{font-size:1.35rem}
+.song-card .artist{font-size:1.05rem}
 </style>
 </head>
 <body>
@@ -626,22 +725,31 @@ button.step-box{font:inherit}
     <section class="tab-panel" data-tab-panel="artists">
       <div class="lang-chips-slot"></div>
       <div id="artistGrid"></div>
+    </section>
+    <section class="tab-panel" data-tab-panel="artist-songs">
       <div class="library-slot"></div>
     </section>
-    <section class="tab-panel" data-tab-panel="search">
-      <div class="search-wrap"><input id="search" type="search" placeholder="Search songs" aria-label="Search songs" autocomplete="off"></div>
+    <section class="tab-panel" data-tab-panel="search" id="searchPanel">
+      <div class="search-wrap"><input id="search" type="search" placeholder="Search songs" aria-label="Search songs" autocomplete="off">
+        <button type="button" id="kbToggleBtn" class="kb-toggle" aria-label="Show keyboard" aria-expanded="false" title="Keyboard">
+          <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/></svg></button></div>
       <div id="initialsBox" aria-label="Keyboard">
 <div class="kb-row" id="kbLangRow"></div>
 <div class="kb-row" id="kbModeRow"></div>
+<button type="button" class="kb-chip" id="kbHideBtn" aria-label="Hide keyboard" title="Hide keyboard">Hide keyboard</button>
 <div id="initialsQuery" aria-live="polite"></div>
 <div id="kbKeys"></div>
 </div>
-<div class="lang-chips-slot" style="margin-top:14px"></div>
-      <h3>Library</h3>
-      <div class="library-slot"></div>
-      <h3>YouTube</h3>
-      <div id="ytStatus" role="status"></div>
-      <div id="ytResults"></div>
+      <div id="ytSection">
+        <h3>YouTube</h3>
+        <div id="ytStatus" role="status"></div>
+        <div id="ytResults"></div>
+      </div>
+      <div id="libSection">
+        <div class="lang-chips-slot" style="margin-top:14px"></div>
+        <h3>Library</h3>
+        <div class="library-slot"></div>
+      </div>
     </section>
     <section class="tab-panel" data-tab-panel="add" id="addPanel">
       <h3>Link</h3>
@@ -678,7 +786,7 @@ button.step-box{font:inherit}
         <button class="btn big-action" id="queuePlayPauseBtn" type="button">Play</button>
         <button class="ghost big-action" id="queueSkipBtn" type="button">Next</button>
       </div>
-      <div class="ctl-steppers">
+      <div class="ctl-steppers hidden" aria-hidden="true" style="display:none">
         <div class="ctl-stepper" aria-label="Vocal volume">
           <button class="step-btn" id="queueVocalDownBtn" type="button" aria-label="Vocal volume down"></button>
           <button class="step-box" id="queueVocalBox" type="button" aria-label="Toggle vocals on or off"><span id="queueVocalIcon"></span><span class="step-val" id="queueVocalVal">100%</span></button>
@@ -761,7 +869,7 @@ button.step-box{font:inherit}
 <button class="btn" id="openPlayerBar" type="button">Open player</button>
 <!-- Shared library: moved into the open tab (All / Recent / Artists / Search) -->
 <div id="libraryPanel" style="display:none">
-  <div class="sort-chips" id="sortChips" aria-label="Sort"></div>
+  <div id="filterRow"><div class="sort-chips" id="sortChips" aria-label="Sort"></div></div>
   <div id="songList"></div>
 </div>
 <input id="fileInput" class="hidden" type="file" multiple
@@ -1661,15 +1769,35 @@ const SIMPLIFIED_LINE_CHARS = /[国爱听说读写买卖车马龙云风飞这们
    Mandarin line and vice versa. Kana/hangul/Cantonese markers
    decide first, then Mandarin markers / simplified script;
    otherwise the song language stands. */
-function lineRomanLanguage(text, songLanguage){
+/* Whole-song script evidence, so a Han-only line takes its system from what
+   the REST of the lyrics are (kana -> Japanese, Cantonese markers ->
+   Jyutping, else pinyin) instead of the song's language tag. The tag is
+   only a last-resort tie-break when the lyrics carry no evidence at all. */
+function lyricsScriptContext(lyricsText, hintLanguage){
+  let kana = false, cant = 0, mand = 0, simp = false;
+  for(const raw of String(lyricsText || "").split(/\n/)){
+    const l = raw.replace(/\[[^\]]*\]/g, "");
+    if(/[\u3040-\u30ff\u31f0-\u31ff]/.test(l)) kana = true;
+    if(CANTONESE_CHARS.test(l) || CANTONESE_LINE_WORDS.test(l)) cant++;
+    else if(MANDARIN_LINE_WORDS.test(l) || SIMPLIFIED_LINE_CHARS.test(l)) mand++;
+    if(SIMPLIFIED_LINE_CHARS.test(l)) simp = true;
+  }
+  const cantonese = cant > mand || (cant === 0 && mand === 0 && !simp &&
+                                    hintLanguage === "Cantonese");
+  return { kana, cantonese };
+}
+function lineRomanLanguage(text, songLanguage, ctx){
   const s = String(text || "");
   if(/[\u3040-\u30ff\u31f0-\u31ff]/.test(s)) return "Japanese";
   if(/[\uac00-\ud7a3\u1100-\u11ff]/.test(s)) return "Korean";
   if(CANTONESE_CHARS.test(s) || CANTONESE_LINE_WORDS.test(s))
     return "Cantonese";
   if(MANDARIN_LINE_WORDS.test(s)) return "Mandarin";
-  if(songLanguage === "Cantonese" && SIMPLIFIED_LINE_CHARS.test(s))
-    return "Mandarin";
+  if(SIMPLIFIED_LINE_CHARS.test(s)) return "Mandarin";
+  if(ctx){
+    if(!/[\u3400-\u9fff\uf900-\ufaff]/.test(s)) return "English";
+    return ctx.kana ? "Japanese" : ctx.cantonese ? "Cantonese" : "Mandarin";
+  }
   if(["Mandarin","Cantonese","Japanese","Korean"].includes(songLanguage))
     return songLanguage;
   if(/[\u3400-\u9fff\uf900-\ufaff]/.test(s)) return "Mandarin";
@@ -1686,9 +1814,11 @@ function buttonVisibility(song, lyricsText){
   const kana = /[\u3040-\u30ff]/.test(text);
   const hangul = /[\uac00-\ud7a3]/.test(text);
   return {
-    script: lang === "Mandarin" || lang === "Cantonese" || han,
-    roman: ["Mandarin","Cantonese","Japanese","Korean"].includes(lang) ||
-           han || kana || hangul,
+    // Decided by what is actually sung, not the language tag (mixed-language
+    // songs); the tag is only used while no lyrics are loaded yet.
+    script: text.trim() ? han : (lang === "Mandarin" || lang === "Cantonese"),
+    roman: text.trim() ? (han || kana || hangul)
+      : ["Mandarin","Cantonese","Japanese","Korean"].includes(lang),
     restart: true,
     qrInSettings: true,
     qrInBottomBar: false
@@ -1939,7 +2069,7 @@ function micTogglePercent(percent, lastNonZero){
    appears after that, animating in slowly. During a long instrumental
    gap no lyrics show at all; the upcoming line appears with the
    countdown cue in the last 4 seconds. */
-function ktvLineState(lines, t){
+function ktvLineState(lines, t, ends){
   const blank = { mode:"blank", curIdx:-1, nextIdx:-1, prevIdx:-1,
                   curSide:"left", cueIdx:-1, cueProgress:0 };
   if(!lines || !lines.length) return blank;
@@ -1947,33 +2077,51 @@ function ktvLineState(lines, t){
   const idx = lyricsIndexAt(lines, t);
   if(idx < 0){
     const first = lines[0];
-    /* First line ALWAYS gets its countdown preview, even when it
-       starts almost immediately (Bohemian Rhapsody 1.33s, 1.60):
-       the old first.time>=1.5 gate meant line 1 and the line-2
-       preview popped in together at 1.33s, line 2 sitting ABOVE
-       line 1, so it read as if line 2 was first. */
+    /* Intro: the timer runs from the start of the song up to the first line,
+       only when that wait is longer than 5 seconds. The first line's preview
+       still appears in the last 4 seconds. */
+    const introCue = first.time > 5 && t >= 0;
+    const cueP = introCue ? Math.min(1, Math.max(0, t / first.time)) : 0;
     if(first.time - t <= 4)
       return { mode:"countdown", curIdx:0, nextIdx:-1, prevIdx:-1,
-               curSide:side(0), cueIdx:0,
-               cueProgress:Math.min(1, Math.max(0,
-                 1 - (first.time - t) /
-                   Math.max(0.5, Math.min(4, first.time)))) };
-    return blank;
+               curSide:side(0), cueIdx:introCue ? 0 : -1, cueProgress:cueP };
+    return introCue ? Object.assign({}, blank, { cueIdx:0, cueProgress:cueP }) : blank;
   }
   const line = lines[idx], next = lines[idx+1] || null;
   const chars = String(line.text || "").replace(/\s/g, "").length;
   const estDur = Math.min(8, Math.max(3, chars * 0.32 + 1.2));
   const holdEnd = line.time + estDur + 1.2;
+  /* Gap timer: starts only once this line has FINISHED being sung (real end
+     when known, else the estimated end) and only when more than 5 seconds
+     remain until the next line. It fills over the whole gap. */
+  const endNow = ends && ends[idx] > line.time ? ends[idx] : line.time + estDur;
+  const gapLen = next ? next.time - endNow : 0;
+  const cueOn = !!next && gapLen > 5 && t >= endNow && t < next.time;
+  const cueIdx = cueOn ? idx + 1 : -1;
+  const cueProgress = cueOn ? Math.min(1, Math.max(0, (t - endNow) / gapLen)) : 0;
   if(next && t > holdEnd){
     if(next.time - t <= 4)
       return { mode:"countdown", curIdx:idx+1, nextIdx:-1,
-               prevIdx:idx,
-               curSide:side(idx+1), cueIdx:idx+1,
-               cueProgress:Math.min(1, Math.max(0,
-                 1 - (next.time - t) / 4)) };
-    return blank; // instrumental: no lyrics on screen
+               prevIdx:idx, curSide:side(idx+1), cueIdx, cueProgress };
+    return Object.assign({}, blank, { cueIdx, cueProgress }); // instrumental: no lyrics on screen
   }
-  const prevIdx = idx > 0 && t - line.time < 1.4 ? idx - 1 : -1;
+  let prevIdx = idx > 0 && t - line.time < 1.4 ? idx - 1 : -1;
+  /* Overlapping lines (duets, echoes, answer lines): the previous line
+     stays on screen until it has actually finished being sung, not just
+     1.4s after the next one starts. Real vocal line ends are used when
+     known; otherwise only when the next line clearly starts before the
+     previous line's text could have been sung. */
+  let prevHold = false;
+  if(prevIdx < 0 && idx > 0){
+    const p = lines[idx-1];
+    const pChars = String(p.text || "").replace(/\s/g, "").length;
+    const pDur = Math.min(8, Math.max(2.5, pChars * 0.26 + 0.8));
+    const realEnd = ends && ends[idx-1] > p.time ? ends[idx-1] : 0;
+    const overlaps = realEnd ? realEnd > line.time + 0.3
+                             : line.time - p.time < pDur * 0.6;
+    const pEnd = (realEnd || p.time + pDur) + 0.3;
+    if(overlaps && t < pEnd && t - p.time < 20){ prevIdx = idx - 1; prevHold = true; }
+  }
   /* Next preview waits 1.4s into EVERY line, first included
      (1.60): idx 0 has no previous line to linger, so the preview
      used to appear instantly above line 1. */
@@ -1983,12 +2131,8 @@ function ktvLineState(lines, t){
      (Cameron 29 Dec): cue appearing must never finish/jump the
      highlight. Cue shows in the last 4s before the next line while
      mode stays "singing" and the sweep continues normally. */
-  const cueOn = next && next.time - t <= 4 && next.time > t;
-  return { mode:"singing", curIdx:idx, nextIdx, prevIdx,
-           curSide:side(idx),
-           cueIdx: cueOn ? idx + 1 : -1,
-           cueProgress: cueOn
-             ? Math.min(1, Math.max(0, 1 - (next.time - t) / 4)) : 0 };
+  return { mode:"singing", curIdx:idx, nextIdx, prevIdx, prevHold,
+           curSide:side(idx), cueIdx, cueProgress };
 }
 /* Gradual highlighter sweep: each unit fills left-to-right between
    its real onset and the next unit's onset. */
@@ -2220,7 +2364,8 @@ function openPlayerPlan(currentId, queueLength){
    No songs in it = empty list, never a fallback to everything. */
 function filterSongsByLanguage(songList, code, extras){
   if(!code || code === "All") return [...(songList || [])];
-  const ex = extras || extraLanguages(songList);
+  let ex = extras || extraLanguages(songList);
+  if(code === "Tagalog" && !ex.includes("Tagalog")) ex = [...ex, "Tagalog"];
   return (songList || []).filter(s =>
     songLanguageChip(s, ex) === code);
 }
@@ -2230,7 +2375,8 @@ function artistsForLanguage(songList, code){
     const artist = String((s && s.artist) || "").trim();
     if(!artist) continue;
     if(code && code !== "All" &&
-       songLanguageChip(s, extraLanguages(songList)) !== code) continue;
+       songLanguageChip(s, code === "Tagalog" ? [...extraLanguages(songList), "Tagalog"]
+         : extraLanguages(songList)) !== code) continue;
     const cur = map.get(artist) || { artist, count:0, plays:0 };
     cur.count++; cur.plays += (s.playCount || 0);
     map.set(artist, cur);
@@ -2422,8 +2568,8 @@ function alignFetchedRoman(lines, fetched){
    with the sung units, else generated. Mixed songs: the line's
    own language decides the system (pinyin vs Jyutping vs romaji),
    fetched pinyin only applies to Mandarin lines. */
-function romanForLine(line, songLanguage, roman, fetchedSyllables){
-  const lang = lineRomanLanguage(line && line.text, songLanguage);
+function romanForLine(line, songLanguage, roman, fetchedSyllables, ctx){
+  const lang = lineRomanLanguage(line && line.text, songLanguage, ctx);
   const units = lyricUnits(line && line.text, lang, roman)
     .filter(u => /[\p{L}\p{N}]/u.test(u.unit));
   if(fetchedSyllables && fetchedSyllables.length &&
@@ -2901,7 +3047,7 @@ const CTL_CMDS = ["queue-add","queue-stream","queue-remove",
   "song-delete","separate","sep-method","sep-all","auto-sep","seek","text-input",
   "lyrics-offset","highlight-mode","roman","script","key","qr",
   "yt-api-key","sep-cancel","host-player","host-update",
-  "update-check","watch-folder","open-search"];
+  "update-check","watch-folder","open-search","lyrics-line"];
 function ctlPercent(v, fallback){
   const n = v == null ? fallback : Number(v);
   return stepPercent(isFinite(n) ? n : fallback, 0);
@@ -3031,6 +3177,10 @@ function ctlCmd(raw){
     out.method = raw.method;
   } else if(cmd === "auto-sep"){
     out.enabled = !!raw.enabled;
+  } else if(cmd === "lyrics-line"){
+    const t = Number(raw.time);
+    if(!isFinite(t) || t < 0 || t > 86400) return null;
+    out.time = t;
   } else if(cmd === "lyrics-offset"){
     const d = Number(raw.deltaMs);
     if(!isFinite(d) || d === 0 || Math.abs(d) > 60000) return null;
@@ -3387,7 +3537,7 @@ function pollRequests(){
   for(const r of reqs){   // bridge clears on read, so each request arrives once
     if(r.youtube && isValidVideoId(r.youtube.videoId)){
       ensureYtSong(r.youtube).then(song => {
-        if(!song) return;
+        if(!song || dupQueued(song.id)) return;
         queue.push(song.id); saveQueue(); renderQueue(); maybeAutoPlay();
         toast((r.name ? r.name + " added: " : "Guest added: ") + song.title);
         ensureLyrics(song); autoSeparate(song);
@@ -3396,6 +3546,7 @@ function pollRequests(){
     }
     const song = songs.find(s => s.id === (r.songId || r.id));
     if(!song) continue;
+    if(dupQueued(song.id)) continue;
     queue.push(song.id);
     toast((r.name ? r.name + " added: " : "Guest added: ") + song.title);
     ensureLyrics(song);   // deferred fetch starts on first queue
@@ -3735,31 +3886,37 @@ return true;
 }
 function renderSortChips(){
   const el = $("sortChips"); if(!el) return;
-  el.innerHTML = SORT_CHIPS.map(c => {
-    const active = sortState.mode === c.mode;
-    const label = active && sortState.dir === -1
-      ? c.label.replace("A-Z","Z-A") : c.label;
-    return '<button type="button" class="sort-chip' +
-      (active ? " active" : "") + '" data-sort-chip="' + c.mode +
-      '">' + label + "</button>";
-  }).join("");
-  for(const b of el.querySelectorAll("[data-sort-chip]"))
-    b.onclick = () => { sortState = nextSortState(sortState, b.dataset.sortChip);
-      try { localStorage.setItem("ktv-sort", JSON.stringify(sortState)); } catch(e){}
-      renderSortChips(); renderSongs(); };
+  const opts = [];
+  for(const c of SORT_CHIPS){
+    if(c.mode === "title" || c.mode === "artist"){
+      opts.push([c.mode + ":1", c.label]);
+      opts.push([c.mode + ":-1", c.label.replace("A-Z", "Z-A")]);
+    } else opts.push([c.mode + ":1", c.label]);
+  }
+  const cur = sortState.mode + ":" + (sortState.dir === -1 ? -1 : 1);
+  el.innerHTML = '<label class="pick-label">Sort by <select id="sortSelect" aria-label="Sort by">' +
+    opts.map(([v, l]) => '<option value="' + v + '"' + (v === cur ? " selected" : "") + ">" + l + "</option>").join("") +
+    "</select></label>";
+  $("sortSelect").onchange = () => {
+    const [mode, dir] = $("sortSelect").value.split(":");
+    sortState = { mode, dir: Number(dir) };
+    try { localStorage.setItem("ktv-sort", JSON.stringify(sortState)); } catch(e){}
+    renderSongs(); };
 }
 /* Language chips at the top of every song list (1.60): one shared
    chip row moved into the open tab. No language folder tiles. */
 function renderFolders(){
   const chips = $("langChips"); if(!chips) return;
-  const list = languageChips(songs);
+  const list = languageChips(songs).slice();
+  if(!list.includes("Tagalog")){
+    const oi = list.indexOf("Other");
+    if(oi >= 0) list.splice(oi, 0, "Tagalog"); else list.push("Tagalog");
+  }
   if(!list.includes(artistLang)) artistLang = "All";
-  chips.innerHTML = list.map(c =>
-    '<button type="button" class="lang-chip' +
-    (artistLang === c ? " active" : "") + '" data-lang-chip="' +
-    esc(c) + '">' + esc(c) + "</button>").join("");
-  for(const b of chips.querySelectorAll("[data-lang-chip]"))
-    b.onclick = () => { artistLang = b.dataset.langChip;
+  chips.innerHTML = '<label class="pick-label">Language <select id="langSelect" aria-label="Language">' +
+    list.map(c => '<option value="' + esc(c) + '"' + (artistLang === c ? " selected" : "") + ">" +
+      esc(c === "All" ? "All languages" : c) + "</option>").join("") + "</select></label>";
+  $("langSelect").onchange = () => { artistLang = $("langSelect").value;
       artistFilter = ""; renderFolders(); renderArtists();
       renderSongs(); renderYtResults(); };
 }
@@ -3877,7 +4034,16 @@ function renderSongs(){
     id => songAction("edit", id));
 }
 function byId(id){ return songs.find(s=>s.id===id); }
+/* One copy of a song in the waiting queue: a second tap (or a guest and a
+   controller adding the same song) gets a message instead of a duplicate. */
+function dupQueued(id){
+  if(!queue.includes(id)) return false;
+  const s = byId(id);
+  toast("Already in the queue: " + (s ? s.title : "that song"));
+  return true;
+}
 async function songAction(act, id){
+  if(act === "queue" && dupQueued(id)) return;
   const s = byId(id); if(!s) return;
   if(act === "queue"){
     if(window.__ctlJoined){ queue.push(id); renderQueue();
@@ -4133,11 +4299,11 @@ function controlBoxHtml(){
       ? " <small>" + esc(now.title) +
         (now.artist ? " \u00b7 " + esc(now.artist) : "") + "</small>"
       : " <small>Nothing playing</small>") + "</div>" +
-    '<div class="ctl-row">' +
+    '<div class="ctl-row wide-first">' +
       btn("restart", "Restart", "restart") +
-      btn("back10", "Back 10s", "back10") +
+      btn("back10", "-10s", "back10") +
       btn("toggle", playing ? "Pause" : "Play", playing ? "pause" : "play") +
-      btn("fwd10", "Forward 10s", "fwd10") +
+      btn("fwd10", "+10s", "fwd10") +
       btn("skip", "Next", "next") +
     "</div>" +
     '<div class="ctl-row">' +
@@ -4145,30 +4311,72 @@ function controlBoxHtml(){
         vocalPercent > 0 ? "vocalOn" : "vocal", vocalPercent) +
       step("volume", "Volume", "headphones", volumePercent) +
     "</div>" +
-    '<div class="ctl-row">' +
+    '<div class="ctl-row tap">' +
       '<button type="button" class="ctl-btn" data-ctl-act="offset-down" aria-label="Lyrics earlier">' + ICONS.minus + "<span>Sync</span></button>" +
       '<span class="ctl-sync-val" id="ctlSyncVal">' +
         (off > 0 ? "+" : "") + off.toFixed(1) + "s</span>" +
       '<button type="button" class="ctl-btn" data-ctl-act="offset-up" aria-label="Lyrics later">' + ICONS.plus + "<span>Sync</span></button>" +
+      btn("tap-line", "Tap line", "highlight") +
+    "</div>" +
+    '<div class="ctl-row">' +
       btn("line-mode", word ? "Character" : "Line", "highlight", word) +
       '<button type="button" class="ctl-btn' + (romanOn ? " active" : "") +
         '" data-ctl-act="roman" aria-label="Romanisation"><span>A</span></button>' +
+      btn("script", scriptLabel, "globe") +
+      btn("key-down", "Key -", "minus") +
+      btn("key-up", "Key +", "plus") +
     "</div>" +
     '<div class="ctl-row">' +
       btn("queue", "Queue", "queue") +
       btn("settings", "Settings", "gear") +
       btn("type", "Type on TV", "edit") +
-      btn("script", scriptLabel, "globe") +
-      btn("key-down", "Key -", "minus") +
-      btn("key-up", "Key +", "plus") +
       btn("qr", "QR", "qr", qrOn) +
     "</div></div>";
+}
+/* Controller: pick the line being sung so the host shifts the lyrics to it. */
+function openCtlLinePicker(){
+  const lines = (ctl.state && ctl.state.lyricsLines) || [];
+  if(!lines.length){ toast("No lyrics playing yet."); return; }
+  let panel = $("ctlLinePicker");
+  if(!panel){
+    panel = document.createElement("div");
+    panel.id = "ctlLinePicker";
+    panel.style.cssText = "position:fixed;inset:0;z-index:60;background:rgba(10,8,6,.94);display:flex;flex-direction:column;padding:16px;gap:10px";
+    document.body.appendChild(panel);
+  }
+  panel.innerHTML = "";
+  const head = document.createElement("div");
+  head.style.cssText = "display:flex;justify-content:space-between;align-items:center;font-weight:900;font-size:1.2rem;color:#fff";
+  head.textContent = "Tap the line being sung now";
+  const close = document.createElement("button");
+  close.type = "button"; close.className = "ghost"; close.textContent = "Close";
+  close.onclick = () => panel.remove();
+  head.appendChild(close); panel.appendChild(head);
+  const list = document.createElement("div");
+  list.style.cssText = "overflow:auto;flex:1;display:flex;flex-direction:column;gap:6px";
+  const cur = ctl.state.lineIndex;
+  lines.forEach((l, i) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "ghost";
+    b.style.cssText = "text-align:left;font-size:1.15rem;padding:12px 14px" +
+      (i === cur ? ";box-shadow:inset 0 0 0 3px var(--orange)" : "");
+    b.textContent = l.text;
+    b.onclick = () => {
+      sendCtlCmd({ cmd:"lyrics-line", time:l.time });
+      panel.remove(); toast("Lyrics synced to that line");
+    };
+    list.appendChild(b);
+  });
+  panel.appendChild(list);
+  const target = list.children[Math.max(0, cur)];
+  if(target) setTimeout(() => target.scrollIntoView({ block:"center" }), 30);
 }
 function bindControlBox(grid){
   for(const b of grid.querySelectorAll("[data-ctl-act]"))
     b.onclick = () => {
       const act = b.dataset.ctlAct;
-      if(act === "restart") sendCtlCmd({ cmd:"restart" });
+      if(act === "tap-line") openCtlLinePicker();
+      else if(act === "restart") sendCtlCmd({ cmd:"restart" });
       else if(act === "back10") sendCtlCmd({ cmd:"seek", delta:-10 });
       else if(act === "fwd10") sendCtlCmd({ cmd:"seek", delta:10 });
       else if(act === "toggle") sendCtlCmd({ cmd:"toggle" });
@@ -4250,30 +4458,55 @@ function renderHome(){
   bindControlBox(grid);
   updateReturnButtons();
 }
+function artistPicture(name){
+  const list = songs.filter(x => String(x.artist || "").trim() === name);
+  for(const x of list){
+    const img = songCardPlan(x, null).image;
+    if(img) return img;
+  }
+  return "";
+}
 function renderArtists(){
   const ag = $("artistGrid"); if(!ag) return;
   const arts = artistsForLanguage(songs, artistLang).slice(0, 60);
   ag.innerHTML = (artistFilter
-    ? '<button type="button" class="browse-tile artist-tile tile-rose active" data-artist=""><span class="tile-icon">' + ICONS.users + '</span><span class="tile-label">All artists</span><small>clear</small></button>'
+    ? '<button type="button" class="browse-tile artist-tile tile-rose active" data-artist=""><span class="artist-pic">' + ICONS.users + '</span><span class="artist-text"><span class="tile-label">All artists</span><small>Clear the artist filter</small></span></button>'
     : "") +
-    arts.map((a,i) =>
-      '<button type="button" class="browse-tile artist-tile tile-' +
+    arts.map((a,i) => {
+      const pic = artistPicture(a.artist);
+      return '<button type="button" class="browse-tile artist-tile tile-' +
       tileTheme("", i+2) + (artistFilter === a.artist ? " active" : "") +
-      '" data-artist="' + esc(a.artist) + '"><span class="tile-icon">' +
-      ICONS.users + '</span><span class="tile-label">' + esc(a.artist) +
-      "</span><small>" + a.count + " songs" +
+      '" data-artist="' + esc(a.artist) + '"><span class="artist-pic"' +
+      (pic ? ' style="background-image:url(\'' + esc(pic) + '\')"' : "") + '>' +
+      (pic ? "" : ICONS.users) + '</span><span class="artist-text"><span class="tile-label">' + esc(a.artist) +
+      "</span><small>" + a.count + (a.count === 1 ? " song" : " songs") +
       (a.plays ? " \u00b7 played " + a.plays : "") +
-      "</small></button>").join("");
+      "</small></span></button>"; }).join("");
   for(const b of ag.querySelectorAll("[data-artist]"))
-    b.onclick = () => { artistFilter = b.dataset.artist;
-      renderAll();
-      $("songList")?.scrollIntoView({ behavior:"smooth" }); };
+    b.onclick = () => showArtistSongs(b.dataset.artist);
+}
+/* An artist opens its own page with that artist's songs (Back returns to the artist grid). */
+function showArtistSongs(name){
+  if(!name) return;
+  artistFilter = name;
+  document.body.dataset.tab = "artist-songs";
+  $("tabTitle").textContent = name;
+  for(const panel of document.querySelectorAll("[data-tab-panel]"))
+    panel.classList.toggle("open", panel.dataset.tabPanel === "artist-songs");
+  const slot = document.querySelector('[data-tab-panel="artist-songs"] .library-slot');
+  if(slot) slot.appendChild($("libraryPanel"));
+  $("libraryPanel").style.display = "";
+  const row = $("filterRow"), chips = $("langChips");
+  if(row && chips){ row.insertBefore(chips, row.firstChild); chips.style.display = ""; }
+  $("tabBody").scrollTop = 0;
+  renderAll();
+  setTimeout(() => ($("songList").querySelector(".song-card") || $("tabBackBtn")).focus(), 30);
 }
 function openTab(tab){
   navState = homeNav(navState, { type:"open", tab });
   if(navState.view !== "tab") return;
   if(tab === "all"){ currentFolder = "All"; artistFilter = ""; }
-  if(tab === "artists"){ currentFolder = "All"; }
+  if(tab === "artists"){ currentFolder = "All"; artistFilter = ""; }
   if(tab === "search"){ currentFolder = "All"; artistFilter = ""; }
   document.body.dataset.tab = tab;
   const tile = HOME_TILES.find(t => t.tab === tab);
@@ -4283,7 +4516,10 @@ function openTab(tab){
   const chipSlot = document.querySelector(
     '[data-tab-panel="' + tab + '"] .lang-chips-slot');
   const chips = $("langChips");
-  if(chipSlot && chips){ chipSlot.appendChild(chips);
+  if(chips){
+    const row = $("filterRow");
+    if((tab === "all" || tab === "search") && row) row.insertBefore(chips, row.firstChild);
+    else if(chipSlot) chipSlot.appendChild(chips);
     chips.style.display = ""; }
   const slot = document.querySelector(
     '[data-tab-panel="' + tab + '"] .library-slot');
@@ -4299,6 +4535,8 @@ function openTab(tab){
   setTimeout(() => (focusEl || $("tabBackBtn")).focus(), 30);
 }
 function closeTab(){
+  if(document.body.dataset.tab === "artist-songs"){
+    artistFilter = ""; openTab("artists"); return; }
   navState = homeNav(navState, { type:"back" });
   document.body.dataset.tab = "";
   $("tabView").classList.remove("open");
@@ -4331,14 +4569,9 @@ lr.innerHTML = KB_LANGUAGES.map(x =>
 mr.innerHTML = KB_MODES.map(x =>
 '<button type="button" class="kb-chip' + (kbMode===x.id?" active":"") +
 '" data-kb-mode="' + x.id + '">' + x.label + "</button>").join("") +
-'<button type="button" class="kb-chip" id="kbHideBtn" aria-label="Hide keyboard" title="Hide keyboard">' +
-'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10M9 21l3-3 3 3"/></svg></button>';
-const kbHide = $("kbHideBtn");
-if(kbHide) kbHide.onclick = () => {
-  document.body.classList.toggle("kb-hidden");
-  if(document.activeElement) document.activeElement.blur();
-};
+"";
 $("initialsQuery").textContent = kbQuery;
+refreshSearchOrder();
 const rows = kbMode === "qwerty"
 ? ["QWERTYUIOP","ASDFGHJKL","ZXCVBNM"]
 : ["ABCDEFGHIJ","KLMNOPQRST","UVWXYZ"];
@@ -4376,7 +4609,23 @@ else searchDebounce = setTimeout(() => runYtSearch(q), 450);
 document.querySelector('[data-kb-key="' + k + '"]')?.focus();
 };
 }
+function setKeyboardOpen(open){
+  document.body.classList.toggle("kb-hidden", !open);
+  const t = $("kbToggleBtn"); if(t){ t.setAttribute("aria-expanded", String(open));
+    t.setAttribute("aria-label", open ? "Close keyboard" : "Show keyboard"); }
+  if(open) setTimeout(() => document.querySelector("#kbKeys .kb-key")?.focus(), 30);
+  else $("kbToggleBtn")?.focus();
+}
+document.body.classList.add("kb-hidden");
+$("kbToggleBtn").onclick = () => setKeyboardOpen(document.body.classList.contains("kb-hidden"));
+$("kbHideBtn").onclick = () => setKeyboardOpen(false);
+function refreshSearchOrder(){
+  const on = !!($("search").value.trim() || (typeof kbQuery === "string" && kbQuery) ||
+    (typeof ytResults !== "undefined" && ytResults.length));
+  $("searchPanel").classList.toggle("searched", on);
+}
 $("search").addEventListener("input", () => {
+  refreshSearchOrder();
   renderSongs();
   const q = $("search").value.trim();
   clearTimeout(searchDebounce);
@@ -4603,8 +4852,9 @@ function fetchPageNative(url){
    romaji/RR unless a fetched source exists for them. */
 async function fetchRomanisation(song){
   if(!song || !song.lyrics) return;
-  if(!["Mandarin","Cantonese"].includes(song.language) &&
-     !/[一-鿿]/.test(song.lyrics)) return;
+  // Decided by the lyrics, not the language tag (mixed-language songs).
+  if(!/[\u4e00-\u9fff]/.test(song.lyrics) ||
+     /[\u3040-\u30ff]/.test(song.lyrics)) return;
   const title = (song.title || "").trim();
   if(!title) return;
   /* Cache invalidation: fetched romanisation is keyed to the
@@ -4954,20 +5204,22 @@ async function loadRoman(){
   const s = byId(currentId); if(s) buildLyricsLines(s);
  renderSongs();
 }
+let lyricsCtx = null;
 function buildLyricsLines(song){
   lyricsSongId = song.id;
   const lines = lyricsToLines(song.lyrics || "", song.duration || currentDurationSec());
   // Per-line language: Cantonese songs can contain Mandarin lines
   // (Jyutping vs pinyin), Japanese lines get romaji, etc.
+  lyricsCtx = lyricsScriptContext(song.lyrics || "", song.language);
   const withLang = lines.map(l => ({
-    ...l, lang: lineRomanLanguage(l.text, song.language) }));
+    ...l, lang: lineRomanLanguage(l.text, song.language, lyricsCtx) }));
   const fetched = alignFetchedRoman(lines,
     parseFetchedRoman(song.fetchedRoman || ""));
   // v7: per-line Mandarin/Cantonese detection broadened
   // (根本你不懂得愛我 lines were cached as Jyutping); the key
   // carries the per-line language signature + fetched length so
   // any detection/fetch change invalidates the cached roman.
-  const cacheKey = "v7|" +
+  const cacheKey = "v7|" + "s2|" +
     (song.fetchedRoman ? "f" + song.fetchedRoman.length : "g") +
     "|" + song.language + "|" + (song.lyrics || "").length +
     "|" + lines.length + "|" +
@@ -4981,7 +5233,7 @@ function buildLyricsLines(song){
       fetchedSyllables: fetched[i] }));
   } else {
     lyricsLines = withLang.map((l,i) => ({ ...l,
-      roman: romanForLine(l, song.language, roman, fetched[i])
+      roman: romanForLine(l, song.language, roman, fetched[i], lyricsCtx)
                .syllables.join(" "),
       fetchedSyllables: fetched[i] }));
     if(roman || !needsRomanData){
@@ -5092,7 +5344,9 @@ function updateLyrics(force){
   const trimStart = trimRange(song, rawDurationSec()).start;
   const t = trimLyricTime(song, currentTimeSec(), rawDurationSec()) *
     (song.lyricsScale || 1) + (song.lyricsOffset || 0)/1000;
-  const st = ktvLineState(lyricsLines, t);
+  const lineEndsNow = song.lineEnds
+    ? lyricsLines.map((_, i) => song.lineEnds[i] ? song.lineEnds[i] - trimStart : 0) : null;
+  const st = ktvLineState(lyricsLines, t, lineEndsNow);
   lastLineIdx = st.mode === "singing" ? st.curIdx
     : st.mode === "countdown" ? st.curIdx - 1 : lyricsIndexAt(lyricsLines, t);
   // Word-by-word only where real vocal-stem timings exist for this
@@ -5106,7 +5360,7 @@ function updateLyrics(force){
     ? rawMarkers.map(m => m - trimStart) : null;
   const wordOk = !!(wordMode && markers && markers.length);
   const sweeping = sweepIdx >= 0;
-  const sig = [st.mode, st.curIdx, st.nextIdx, st.prevIdx, sweeping,
+  const sig = [st.mode, st.curIdx, st.nextIdx, st.prevIdx, !!st.prevHold, sweeping,
                lyricsScript, showRoman].join("|");
   if(sig !== lastLyricSig || force){
     lastLyricSig = sig;
@@ -5135,7 +5389,7 @@ function updateLyrics(force){
     // Previous line lingers on its side; next preview takes that
     // side only after the previous line has faded (state machine
     // guarantees they never share the slot at the same time).
-    put(st.prevIdx, "prev");
+    put(st.prevIdx, st.prevHold ? "prevhold" : "prev");
     put(st.nextIdx, "next");
     put(st.curIdx, st.mode === "countdown" ? "countdown"
         : "cur");
@@ -5345,7 +5599,7 @@ async function analyseLocalAudio(song){
        syllableTimingPlan: low confidence lines stay line-by-line,
        never equal-split. */
     const unitCounts = lines.map(l =>
-      lyricUnits(l.text, lineRomanLanguage(l.text, song.language),
+      lyricUnits(l.text, lineRomanLanguage(l.text, song.language, lyricsScriptContext(song.lyrics || "", song.language)),
                  roman).filter(u => /[\p{L}\p{N}]/u.test(u.unit)).length);
     const plan = syllableTimingPlan(syncEnv, .02, lines, unitCounts,
       (song.lyricsOffset || 0) / 1000, song.lyricsScale || 1);
@@ -5717,7 +5971,7 @@ $("lyricsSyncBtn").onclick = () => {
   $("lyricsSyncList").innerHTML = lyricsLines.map((l,i) =>
     '<button type="button" class="sync-line" data-sync-line="' + i + '">' +
     "<small>" + fmtTime(l.time) + "</small>" +
-    renderLyricLine(l.text, song.language) + "</button>").join("");
+    renderLyricLine(l.text, l.lang || lineRomanLanguage(l.text, song.language, lyricsCtx)) + "</button>").join("");
   for(const b of $("lyricsSyncList").querySelectorAll("[data-sync-line]"))
     b.onclick = async () => {
       const line = lyricsLines[Number(b.dataset.syncLine)];
@@ -6985,11 +7239,13 @@ async function queueYt(meta){
   if(window.__ctlJoined){
     if(!meta || !isValidVideoId(meta.videoId)){
       setYtStatus("Not a YouTube link"); return; }
+    if(dupQueued("yt-" + meta.videoId)){ setYtStatus("Already in the queue."); return; }
     sendCtlCmd({ cmd:"queue-stream", youtube:meta });
     toast("Queued: " + (meta.title || "YouTube song"));
     setYtStatus("Queued on host."); return; }
   const song = await ensureYtSong(meta);
   if(!song){ setYtStatus("Not a YouTube link"); return; }
+  if(dupQueued(song.id)){ setYtStatus("Already in the queue."); return; }
   {
     queue.push(song.id); saveQueue(); renderQueue(); maybeAutoPlay();
     toast("Queued: " + song.title);
@@ -7064,11 +7320,13 @@ async function searchYouTube(query){
 }
 function renderYtResults(){
   const el = $("ytResults"); if(!el) return;
+  setTimeout(refreshSearchOrder, 0);
   const shown = ytResults.map((r,i) => ({ r, i })).filter(({r}) =>
     artistLang === "All" ||
     songLanguageChip({ language:detectSongLanguage(
       { title:r.title, artist:r.channel }).language },
-      extraLanguages(songs)) === artistLang);
+      artistLang === "Tagalog" ? [...extraLanguages(songs), "Tagalog"]
+        : extraLanguages(songs)) === artistLang);
   el.innerHTML = shown.length ? shown.map(({r,i}) =>
     '<article class="song-card tile-' + tileTheme("", i) +
     '" tabindex="0" role="button" data-card-key="' + i +
@@ -7656,14 +7914,14 @@ function applyCtlCmd(raw){
   if(!cmd) return;
   if(cmd.cmd === "queue-add"){
     const song = byId(cmd.songId);
-    if(song){
+    if(song && !dupQueued(song.id)){
       queue.push(song.id); saveQueue(); renderQueue(); maybeAutoPlay();
       toast("Controller added: " + song.title);
       ensureLyrics(song); autoSeparate(song, queue.length - 1);
     }
   } else if(cmd.cmd === "queue-stream"){
     ensureYtSong(cmd.youtube).then(song => {
-      if(!song) return;
+      if(!song || dupQueued(song.id)) return;
       queue.push(song.id); saveQueue(); renderQueue(); maybeAutoPlay();
       toast("Controller added: " + song.title);
       ensureLyrics(song);
@@ -7753,6 +8011,18 @@ function applyCtlCmd(raw){
     setVolumePercent(cmd.percent);
   } else if(cmd.cmd === "lyrics-offset"){
     nudgeOffset(cmd.deltaMs);
+  } else if(cmd.cmd === "lyrics-line"){
+    // Controller tapped the line being sung: shift lyrics so it matches now.
+    const song = byId(currentId);
+    let line = null;
+    for(const l of lyricsLines)
+      if(!line || Math.abs(l.time - cmd.time) < Math.abs(line.time - cmd.time)) line = l;
+    if(song && line){
+      song.lyricsOffset = Math.round((line.time - currentTimeSec()) * 1000);
+      song.offsetManual = true; wordTimesInvalidate(song); song.lyricsScale = 1;
+      $("offsetVal").textContent = (song.lyricsOffset/1000).toFixed(2) + "s";
+      idbPut(song).catch(()=>{}); updateLyrics(true);
+    }
   } else if(cmd.cmd === "highlight-mode"){
     wordMode = !!cmd.word;
     try { localStorage.setItem("ktv-highlight-word",
@@ -7991,6 +8261,93 @@ function moveFocus(dir){
       behavior:"smooth" });
   }
 }
+/* Row-based D-pad navigation for settings-style screens (settings tab,
+   side panels, dialogs): controls are grouped into visual rows, Left/Right
+   walk along the row, Up/Down jump to the neighbouring row and land on the
+   control nearest in horizontal position. Predictable, never skips a row and
+   never wanders off into another panel. Returns false to fall back to the
+   spatial search (e.g. Up from the first row leaves towards the tab header). */
+function rowNavScope(){
+  if(document.querySelector(".modal.open") ||
+     document.querySelector(".side-panel.open")) return true;
+  return navState.view === "tab" && !!document.body.dataset.tab &&
+    !$("player").classList.contains("open");
+}
+function rowNav(dir){
+  if(!rowNavScope()) return false;
+  const els = focusables();
+  const cur = els.indexOf(document.activeElement);
+  if(cur < 0 || els.length < 2) return false;
+  const boxes = els.map(el => { const r = el.getBoundingClientRect();
+    return { el, x:r.left + r.width/2, y:r.top + r.height/2, h:r.height }; });
+  boxes.sort((a, b) => a.y - b.y);
+  const rows = [];
+  for(const b of boxes){
+    const row = rows.find(r => Math.abs(r.y - b.y) <= Math.max(r.h, b.h) * 0.5);
+    if(row){ row.items.push(b); row.y = (row.y * (row.items.length - 1) + b.y) / row.items.length;
+             row.h = Math.max(row.h, b.h); }
+    else rows.push({ y:b.y, h:b.h, items:[b] });
+  }
+  rows.forEach(r => r.items.sort((a, b) => a.x - b.x));
+  const ri = rows.findIndex(r => r.items.some(b => b.el === document.activeElement));
+  const row = rows[ri], ci = row.items.findIndex(b => b.el === document.activeElement);
+  let target = null;
+  if(dir === "left" || dir === "right"){
+    target = row.items[ci + (dir === "left" ? -1 : 1)];
+    if(!target) return true;           // row end: stay put
+  } else {
+    const nr = rows[ri + (dir === "up" ? -1 : 1)];
+    if(!nr) return dir === "up" ? false : true;
+    const me = row.items[ci].x;
+    target = nr.items.reduce((best, b) =>
+      Math.abs(b.x - me) < Math.abs(best.x - me) ? b : best, nr.items[0]);
+  }
+  target.el.focus();
+  target.el.scrollIntoView({ block:"center", inline:"nearest", behavior:"smooth" });
+  return true;
+}
+/* The player must never scroll or shift (a focused control inside a sliding
+   side panel used to drag the whole picture sideways). */
+(function pinPlayer(){
+  const p = document.getElementById("player");
+  const reset = () => { if(p.scrollLeft || p.scrollTop){ p.scrollLeft = 0; p.scrollTop = 0; } };
+  p.addEventListener("scroll", reset, { passive:true });
+  document.addEventListener("focusin", () => { setTimeout(reset, 0); setTimeout(reset, 300); });
+  document.addEventListener("click", () => { setTimeout(reset, 0); setTimeout(reset, 300); });
+})();
+/* Dialogs / side panels: put the focus inside when they open (first real
+   control, not the close button) and give it back to the opener on close. */
+(function watchOverlays(){
+  const openers = new Map();
+  const obs = new MutationObserver(muts => {
+    for(const m of muts){
+      const el = m.target;
+      if(!el.classList || !(el.classList.contains("modal") ||
+         el.classList.contains("side-panel"))) continue;
+      const wasOpen = /\bopen\b/.test(m.oldValue || "");
+      const isOpen = el.classList.contains("open");
+      if(isOpen && !wasOpen){
+        openers.set(el, document.activeElement);
+        setTimeout(() => {
+          if(el.contains(document.activeElement) && document.activeElement !== el) return;
+          const first = [...el.querySelectorAll("button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),summary")]
+            .filter(x => { const r = x.getBoundingClientRect(); return r.width > 0 && r.height > 0; });
+          const pick = first.find(x => !x.classList.contains("panel-close")) || first[0];
+          if(pick) pick.focus({ preventScroll:true });
+        }, 120);
+      } else if(!isOpen && wasOpen){
+        const back = openers.get(el); openers.delete(el);
+        setTimeout(() => { if(back && document.contains(back) &&
+          (!document.activeElement || document.activeElement === document.body ||
+           el.contains(document.activeElement))) back.focus({ preventScroll:true }); }, 60);
+      }
+    }
+  });
+  const start = () => document.querySelectorAll(".modal,.side-panel").forEach(el =>
+    obs.observe(el, { attributes:true, attributeFilter:["class"], attributeOldValue:true }));
+  if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
+  else start();
+})();
 window.__ktvRemoteKey = key => {
   const dir = { ArrowLeft:"left", ArrowRight:"right",
                 ArrowUp:"up", ArrowDown:"down" }[key];
@@ -8065,10 +8422,17 @@ window.__ktvRemoteKey = key => {
       if(at > 0) actions[at - 1].focus(); else qRow.focus();
       return true;
     }
-    moveFocus(dir); return true;
+    if(!rowNav(dir)) moveFocus(dir);
+    return true;
   }
   if(key === "Enter" || key === " "){
     const el = document.activeElement;
+    // Checkboxes / radios / button-type inputs toggle on Enter (they were
+    // skipped with the text fields, so the remote could not flip a setting).
+    if(el && el.tagName === "INPUT" && /^(checkbox|radio|button)$/.test(el.type)){
+      el.click(); return true; }
+    if(el && el.tagName === "SELECT" && el.showPicker){
+      try { el.showPicker(); return true; } catch(e){} }
     if(el && el !== document.body && el.click &&
        !el.closest("input,textarea,select")){ el.click(); return true; }
     if($("player").classList.contains("open")){ togglePlay(); return true; }
